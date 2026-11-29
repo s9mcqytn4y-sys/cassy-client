@@ -11,9 +11,14 @@ data class PosTable(
     val section: String,
     val capacity: Int,
     val status: String,
-    val unpaidAmount: Long
+    val unpaidAmount: Long,
+    val sessionId: String? = null,
+    val sessionEndsAt: String? = null,
+    val timerState: String = "none",
+    val mergedIntoTableId: String? = null
 ) {
-    val isFree: Boolean get() = status == "available" && unpaidAmount == 0L
+    val isFree: Boolean get() = status == "available" && unpaidAmount == 0L && sessionId == null
+    val displayName: String get() = label.ifBlank { tableNumber }
 }
 
 /** One share of a closed tab. Amounts come from the server; each payment must name one share. */
@@ -89,6 +94,10 @@ interface TableTabRepository {
      */
     suspend fun reopenTab(orderId: String): Result<PosOrder> =
         Result.failure(UnsupportedOperationException("reopenTab not configured"))
+
+    /** Opens or returns the active session on [tableId] (`POST /api/v1/pos/tables/{id}/sessions/open`). */
+    suspend fun openTableSession(tableId: String): Result<PosTableSessionSummary> =
+        Result.failure(UnsupportedOperationException("openTableSession not configured"))
 
     /** Closes an active table session (`POST /api/v1/pos/table-sessions/{id}/close`). */
     suspend fun closeTableSession(sessionId: String): Result<PosTableSessionSummary> =

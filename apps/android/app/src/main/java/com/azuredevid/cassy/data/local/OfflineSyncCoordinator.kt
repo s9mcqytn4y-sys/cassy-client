@@ -20,7 +20,9 @@ import java.util.UUID
 data class OfflineOrderItemPayload(
     val productId: String,
     val quantity: Int,
-    val notes: String = ""
+    val notes: String = "",
+    val variantId: String? = null,
+    val modifiers: List<String> = emptyList()
 )
 
 @Serializable
@@ -53,7 +55,8 @@ class OfflineSyncCoordinator(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     maxOfflineOrders: Int = 200,
     maxOfflineHours: Long = 12,
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val activeStoreSlugProvider: () -> String? = { null }
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -83,7 +86,11 @@ class OfflineSyncCoordinator(
         catalogVersion: String? = null,
         offlineQueueNumber: String? = null
     ): OfflinePendingOrderEntity = withContext(ioDispatcher) {
-        val pending = offlineOrderDao.getPendingOrders()
+        val pending = if (storeSlug.isNotBlank()) {
+            offlineOrderDao.getPendingOrdersForStore(storeSlug)
+        } else {
+            offlineOrderDao.getPendingOrders()
+        }
         val oldest = pending.firstOrNull()?.createdAtMs
         if (pending.size >= currentMaxOfflineOrders ||
             (oldest != null && nowMs() - oldest > currentMaxOfflineHours * 3_600_000L)
@@ -117,7 +124,12 @@ class OfflineSyncCoordinator(
     }
 
     suspend fun syncPendingOrders(): Int = syncMutex.withLock { withContext(ioDispatcher) {
-        val pending = offlineOrderDao.getPendingOrders()
+        val activeSlug = activeStoreSlugProvider()?.trim()
+        val pending = if (!activeSlug.isNullOrEmpty()) {
+            offlineOrderDao.getPendingOrdersForStore(activeSlug)
+        } else {
+            offlineOrderDao.getPendingOrders()
+        }
         if (pending.isEmpty()) return@withContext 0
 
         var syncedCount = 0
@@ -160,7 +172,8 @@ class OfflineSyncCoordinator(
                         CreatePosOrderItemInput(
                             productId = it.productId,
                             quantity = it.quantity,
-                            notes = it.notes
+                            notes = it.notes,
+                            variantId = it.variantId
                         )
                     },
                     cashTenderedAmount = entry.cashReceivedIdr
@@ -201,7 +214,8 @@ class OfflineSyncCoordinator(
                         CreatePosOrderItemInput(
                             productId = it.productId,
                             quantity = it.quantity,
-                            notes = it.notes
+                            notes = it.notes,
+                            variantId = it.variantId
                         )
                     }
                 )

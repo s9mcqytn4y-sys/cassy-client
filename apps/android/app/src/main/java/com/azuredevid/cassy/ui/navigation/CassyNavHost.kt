@@ -2,8 +2,8 @@ package com.azuredevid.cassy.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -55,12 +55,19 @@ fun CassyNavHost(
     onOpenCashDrawer: () -> Unit,
     onShowPairingToast: (storeName: String) -> Unit,
     modifier: Modifier = Modifier,
-    roleViewModel: DeviceRoleViewModel = koinViewModel()
+    roleViewModel: DeviceRoleViewModel = koinViewModel(),
+    realtimeClient: com.azuredevid.cassy.domain.repository.RealtimeEventSource = org.koin.compose.koinInject()
 ) {
-    val activeSession by sessionManager.sessionFlow.collectAsState()
+    val activeSession by sessionManager.sessionFlow.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val roleState by roleViewModel.uiState.collectAsState()
+    val roleState by roleViewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(activeSession?.accessToken?.isNotBlank() == true) {
+        if (!activeSession?.accessToken.isNullOrBlank()) {
+            realtimeClient.start(this)
+        }
+    }
 
     // The owner can change this tablet's role at any time; check it whenever the app comes back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -95,7 +102,8 @@ fun CassyNavHost(
     // Fail-closed: if session becomes invalid/cleared while inside POS or Settings, return to Pairing.
     LaunchedEffect(activeSession, currentRoute) {
         val isPublicAuthRoute = currentRoute?.contains("StorePairing") == true ||
-            currentRoute?.contains("ServerConfig") == true
+            currentRoute?.contains("ServerConfig") == true ||
+            currentRoute?.contains("TvQueueDisplay") == true
         if (activeSession == null && currentRoute != null && !isPublicAuthRoute) {
             navController.navigate(CassyRoute.StorePairing) {
                 popUpTo(0) { inclusive = true }
@@ -147,6 +155,9 @@ fun CassyNavHost(
                 },
                 onNavigateToTables = {
                     navController.navigate(CassyRoute.TableManagement)
+                },
+                onNavigateToTvQueue = {
+                    navController.navigate(CassyRoute.TvQueueDisplay)
                 },
                 onNavigateToPairing = {
                     navController.navigate(CassyRoute.StorePairing)

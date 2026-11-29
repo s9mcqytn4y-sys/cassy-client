@@ -24,10 +24,14 @@ val CassyPutihTulang = Color(0xFFF7F5F0)
 val BrandPanelPandan = CassyPandan
 val BrandPanelSurface = Color(0xFF15473D)
 val BrandPanelBorder = Color(0xFF2B7364)
+val BrandPanelBorderDark = Color(0xFF16443B)
 val BrandPanelMotif = Color(0xFF297364)
+val BrandPanelTextMuted = Color(0xFFD5E6E1)
 val BrandStatusOnlineDot = Color(0xFF4ADE80)
 val BrandStatusOfflineDot = Color(0xFFFF6B6B)
 val BrandStatusOfflineText = Color(0xFFFFDAD6)
+val BrandStatusOfflineBg = Color(0xFF471C1C)
+val BrandStatusWarningBg = Color(0xFF4D3812)
 val BrandStatusCheckingDot = CassyKunyit
 
 // Semantic Light Tokens (aligned to packages/design-tokens/tokens.json cassyLight)

@@ -96,6 +96,13 @@ fun MidtransCredentialsTab(
                     color = colors.onSurfaceVariant
                 )
             }
+            Spacer(Modifier.height(CassyDimens.SpaceXs))
+            Text(
+                text = stringResource(R.string.midtrans_byok_zero_fee_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.primary,
+                fontWeight = FontWeight.Medium
+            )
         }
 
         CassyCard {
@@ -149,45 +156,30 @@ fun MidtransCredentialsTab(
                         )
                     },
                     isError = serverInvalid,
-                    supportingText = if (serverInvalid) {
-                        stringResource(R.string.midtrans_server_key_error, serverPrefix)
-                    } else {
-                        stringResource(R.string.midtrans_server_key_help)
+                    supportingText = when {
+                        serverInvalid -> stringResource(R.string.midtrans_server_key_error, serverPrefix)
+                        state.serverKey.isEmpty() && state.hasStoredServerKey ->
+                            stringResource(R.string.midtrans_server_key_saved_help, state.serverKeyMasked)
+                        else -> stringResource(R.string.midtrans_server_key_help)
                     }
                 )
 
                 HorizontalDivider(color = colors.outline)
 
+                com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                    title = stringResource(R.string.midtrans_enable_title),
+                    subtitle = stringResource(R.string.midtrans_enable_desc),
+                    checked = state.isMidtransEnabled,
+                    onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleMidtransEnabled(it)) }
+                )
+
                 val fallbackSwitchLabel = stringResource(R.string.midtrans_fallback_qris_title)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = fallbackSwitchLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = stringResource(R.string.midtrans_fallback_qris_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.fallbackStaticQris,
-                        onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleFallbackStaticQris(it)) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = colors.primary),
-                        modifier = Modifier
-                            .defaultMinSize(
-                                minWidth = CassyDimens.TouchTargetMin,
-                                minHeight = CassyDimens.TouchTargetMin
-                            )
-                            .semantics { contentDescription = fallbackSwitchLabel }
-                    )
-                }
+                com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                    title = fallbackSwitchLabel,
+                    subtitle = stringResource(R.string.midtrans_fallback_qris_desc),
+                    checked = state.fallbackStaticQris,
+                    onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleFallbackStaticQris(it)) }
+                )
             }
         }
 
@@ -210,7 +202,7 @@ fun MidtransCredentialsTab(
             )
         }
 
-        val formReady = state.isMerchantIdValid && state.isClientKeyValid && state.isServerKeyValid
+        val formReady = state.canSubmitMidtransForm
         val busy = state.isSavingMidtrans || state.isVerifyingMidtrans
 
         Row(

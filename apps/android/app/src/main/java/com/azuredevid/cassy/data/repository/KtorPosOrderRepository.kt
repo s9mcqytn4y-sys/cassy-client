@@ -157,6 +157,8 @@ class KtorPosOrderRepository(
                 customerPhone = input.customerPhone?.takeIf { it.isNotBlank() },
                 orderType = input.orderType,
                 billingMode = input.billingMode,
+                salesChannelId = input.salesChannelId?.takeIf { it.isNotBlank() },
+                externalOrderRef = input.externalOrderRef?.takeIf { it.isNotBlank() },
                 expectedTotal = input.expectedTotal,
                 expectedQuoteFingerprint = input.expectedQuoteFingerprint?.takeIf { it.isNotBlank() },
                 notes = input.notes.takeIf { it.isNotBlank() },
@@ -164,7 +166,8 @@ class KtorPosOrderRepository(
                     CreateOrderItemInputDto(
                         productId = it.productId,
                         quantity = it.quantity,
-                        notes = it.notes.takeIf { n -> n.isNotBlank() }
+                        notes = it.notes.takeIf { n -> n.isNotBlank() },
+                        variantId = it.variantId?.takeIf { v -> v.isNotBlank() }
                     )
                 }
             )
@@ -189,7 +192,8 @@ class KtorPosOrderRepository(
                 splitId = input.splitId?.takeIf { it.isNotBlank() },
                 method = input.method,
                 cashTenderedAmount = input.cashTenderedAmount,
-                drawerId = input.drawerId?.takeIf { it.isNotBlank() }
+                drawerId = input.drawerId?.takeIf { it.isNotBlank() },
+                reconciliationRef = input.reconciliationRef?.takeIf { it.isNotBlank() }
             )
             val response = httpClient.post("$baseUrl/api/v1/pos/orders/${input.orderId}/payments") {
                 contentType(ContentType.Application.Json)
@@ -219,6 +223,21 @@ class KtorPosOrderRepository(
         }
     }
 
+    override suspend fun serveOrder(orderId: String): Result<PosOrder> = withContext(ioDispatcher) {
+        try {
+            val baseUrl = serverSettings.getBaseUrl().trimEnd('/')
+            val response = httpClient.post("$baseUrl/api/v1/pos/orders/$orderId/serve") {
+                contentType(ContentType.Application.Json)
+            }
+            if (!response.status.isSuccess()) {
+                return@withContext Result.failure(HttpErrorMapper.toDomainException(response, "Gagal menandai pesanan diserahkan."))
+            }
+            Result.success(response.body<CreateOrderResponseDto>().order.toDomain())
+        } catch (t: Throwable) {
+            Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal menandai pesanan diserahkan."))
+        }
+    }
+
     override suspend fun syncDeviceOfflineOrders(
         orders: List<DeviceOfflineOrderSyncItem>
     ): Result<List<DeviceOfflineOrderSyncOutcome>> = withContext(ioDispatcher) {
@@ -243,7 +262,8 @@ class KtorPosOrderRepository(
                             CreateOrderItemInputDto(
                                 productId = item.productId,
                                 quantity = item.quantity,
-                                notes = item.notes.takeIf { it.isNotBlank() }
+                                notes = item.notes.takeIf { it.isNotBlank() },
+                                variantId = item.variantId?.takeIf { it.isNotBlank() }
                             )
                         },
                         payment = OfflinePaymentInputDto(

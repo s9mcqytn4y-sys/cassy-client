@@ -137,6 +137,10 @@ interface PosOrderRepository {
     suspend fun voidOrder(orderId: String, input: PosOrderVoidInput): Result<PosOrder> =
         Result.failure(UnsupportedOperationException("voidOrder not configured"))
 
+    /** Marks a paid non-KDS or ready order as served from POS (`POST /api/v1/pos/orders/{id}/serve`). */
+    suspend fun serveOrder(orderId: String): Result<PosOrder> =
+        Result.failure(UnsupportedOperationException("serveOrder not configured"))
+
     /** Refunds a settled payment (`POST /api/v1/pos/orders/{id}/payments/{payment_id}/refund`). */
     suspend fun refundPayment(orderId: String, paymentId: String, input: PosRefundPaymentInput): Result<String> =
         Result.failure(UnsupportedOperationException("refundPayment not configured"))

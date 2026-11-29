@@ -57,7 +57,7 @@ export function GuestOrdersSheet({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="btn-secondary min-h-[44px] gap-2 rounded-xl px-3.5 text-sm font-semibold disabled:opacity-50"
+          className="btn-secondary min-h-[48px] gap-2 rounded-xl px-3.5 text-sm font-semibold disabled:opacity-50"
         >
           <RefreshCw size={15} aria-hidden="true" className={loading ? "animate-spin" : ""} />
           {t.refreshOrders}
@@ -95,7 +95,7 @@ export function GuestOrdersSheet({
                         onClose();
                         onOpenActive();
                       }}
-                      className="btn-primary min-h-[44px] rounded-xl px-4 text-sm font-bold"
+                      className="btn-primary min-h-[48px] rounded-xl px-4 text-sm font-bold"
                     >
                       {t.openActiveOrder}
                     </button>

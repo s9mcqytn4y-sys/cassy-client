@@ -147,14 +147,26 @@ class StoreSettingsViewModelTest {
         assertEquals("Judul Id Asli", state.heroTitleId)
         assertEquals(QRServiceMode.TABLE, state.qrServiceMode)
 
-        // Blank serverKey must be rejected before calling API
-        vm.onEvent(StoreSettingsUiEvent.VerifyAndSaveMidtrans)
+        // When serverKeyMasked is already stored on server, partial update (blank serverKey) is allowed
+        vm.onEvent(StoreSettingsUiEvent.ToggleMidtransEnabled(false))
+        vm.onEvent(StoreSettingsUiEvent.SaveMidtransCredentials)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNotNull(repo.savedCredsInput)
+        assertEquals("", repo.savedCredsInput!!.serverKey)
+        assertFalse(repo.savedCredsInput!!.isEnabled)
+
+        // When no serverKeyMasked exists on server yet, blank serverKey must be rejected before calling API
+        repo.savedCredsInput = null
+        repo.currentCreds = repo.currentCreds.copy(serverKeyMasked = "")
+        val freshVm = StoreSettingsViewModel(repo, sessionManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        freshVm.onEvent(StoreSettingsUiEvent.VerifyAndSaveMidtrans)
         testDispatcher.scheduler.advanceUntilIdle()
         assertNull(repo.savedCredsInput)
 
         // Full serverKey triggers verify_live = true
-        vm.onEvent(StoreSettingsUiEvent.UpdateServerKey("SB-Mid-server-secretkey123456"))
-        vm.onEvent(StoreSettingsUiEvent.VerifyAndSaveMidtrans)
+        freshVm.onEvent(StoreSettingsUiEvent.UpdateServerKey("SB-Mid-server-secretkey123456"))
+        freshVm.onEvent(StoreSettingsUiEvent.VerifyAndSaveMidtrans)
         testDispatcher.scheduler.advanceUntilIdle()
         assertNotNull(repo.savedCredsInput)
         assertTrue(repo.savedCredsInput!!.verifyLive)

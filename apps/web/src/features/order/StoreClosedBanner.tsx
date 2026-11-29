@@ -56,6 +56,7 @@ function findDayEntry(hours: Record<string, unknown>, dayKey: string): unknown {
 function closedCopy(reason: string | undefined, t: Messages): { title: string; body: string } {
   if (reason === "paused") return { title: t.closedPausedTitle, body: t.closedPausedBody };
   if (reason === "table_inactive") return { title: t.closedInactiveTitle, body: t.closedInactiveBody };
+  if (reason === "outside_operating_hours") return { title: t.closedHoursTitle, body: t.closedHoursBody };
   return { title: t.closedTitle, body: t.closedBody };
 }
 
@@ -111,7 +112,7 @@ export function StoreClosedBanner({
 
           {dayRows.length > 0 ? (
             <details className="mt-3 rounded-xl border border-[var(--state-warn-fg)]/15 bg-surface px-3.5 text-xs">
-              <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-ink">{t.operatingHoursLabel}</summary>
+              <summary className="flex min-h-[48px] cursor-pointer items-center font-semibold text-ink">{t.operatingHoursLabel}</summary>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-subtle pb-3 pt-2.5 text-subink">
                 {dayRows.map((row) => (
                   <React.Fragment key={row.day}>

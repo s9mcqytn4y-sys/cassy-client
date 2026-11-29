@@ -235,4 +235,49 @@ class StorePairingViewModelTest {
         assertTrue(vm.uiState.value.isHidScannerOpen)
         assertEquals(StorePairingViewModel.ERR_QR_FORMAT, vm.uiState.value.hidError)
     }
+
+    @Test
+    fun provisioningQrWithEndpointAndEdgeCa_configuresServerSettingsAndTogglesManualForm() {
+        var savedUrl = "https://api.abbdullaziz.online"
+        var savedCaPem: String? = null
+        val fakeServerSettings = object : com.azuredevid.cassy.data.repository.ServerSettingsRepository {
+            override fun getBaseUrl(): String = savedUrl
+            override fun setBaseUrl(url: String) {
+                savedUrl = url.trim().trimEnd('/')
+            }
+            override fun getEdgeCaCertPem(): String? = savedCaPem
+            override fun setEdgeCaCertPem(pem: String?) {
+                savedCaPem = pem
+            }
+        }
+        val monitor = FakeServerHealthMonitor()
+        val vm = StorePairingViewModel(
+            authRepository = FakeAuthRepository(),
+            healthMonitor = monitor,
+            serverSettings = fakeServerSettings
+        )
+
+        assertFalse(vm.uiState.value.isManualFormExpanded)
+        vm.onEvent(StorePairingUiEvent.ToggleManualForm)
+        assertTrue(vm.uiState.value.isManualFormExpanded)
+
+        val qrJson = """
+            {
+              "store_slug": "roastery-senopati",
+              "email": "kasir@cassy.id",
+              "badge": "K07",
+              "pairing_token": "pair-edge-01",
+              "endpoint_url": "https://pos-lokal.cassy.local",
+              "edge_ca_pem": "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----"
+            }
+        """.trimIndent()
+
+        vm.onEvent(StorePairingUiEvent.HandleQrPayload(qrJson))
+
+        assertEquals("https://pos-lokal.cassy.local", savedUrl)
+        assertTrue(savedCaPem?.contains("BEGIN CERTIFICATE") == true)
+        assertEquals("https://pos-lokal.cassy.local", vm.uiState.value.provisionedEndpointUrl)
+        assertEquals("roastery-senopati", vm.uiState.value.storeSlug)
+        assertEquals(1, monitor.probeRequestCount)
+    }
 }

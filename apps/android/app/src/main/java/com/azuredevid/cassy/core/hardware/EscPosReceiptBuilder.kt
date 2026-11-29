@@ -13,7 +13,7 @@ import java.util.Locale
  */
 class EscPosReceiptBuilder(
     val paperWidth: PaperWidth = PaperWidth.WIDTH_80MM,
-    private val charset: Charset = Charset.forName("GBK") // or UTF-8 / CP437 based on printer ROM
+    private val charset: Charset = Charsets.ISO_8859_1
 ) {
     enum class PaperWidth(val columns: Int) {
         WIDTH_58MM(32),
@@ -304,6 +304,37 @@ class EscPosReceiptBuilder(
         separator()
         alignCenter()
         if (lines.isEmpty()) text("Rincian pesanan ada di struk akhir.")
+        emptyLine(1)
+        feedAndCut()
+        return build()
+    }
+
+    /**
+     * Builds a diagnostic physical test slip verifying column width (32 vs 48 chars),
+     * Latin-1 character encoding, transport label, and partial paper cut.
+     */
+    fun buildTestSlip(
+        printerName: String,
+        station: String,
+        transportLabel: String
+    ): ByteArray {
+        title("STRUK UJI CASSY")
+        doubleSeparator()
+        alignLeft()
+        row("Printer:", printerName)
+        row("Stasiun:", station.uppercase())
+        row("Koneksi:", transportLabel)
+        val widthDesc = if (paperWidth == PaperWidth.WIDTH_58MM) "58mm (32 kol)" else "80mm (48 kol)"
+        row("Lebar Kertas:", widthDesc)
+        row("Waktu Uji:", dateFormat.format(Date()))
+        separator('-')
+        val ruler = buildString {
+            repeat(paperWidth.columns) { idx -> append(((idx + 1) % 10).toString()) }
+        }
+        text(ruler)
+        separator('-')
+        alignCenter()
+        text("Cassy POS oleh AzureDevID")
         emptyLine(1)
         feedAndCut()
         return build()

@@ -103,8 +103,8 @@ fun MdnsDiscoveryDialog(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(CassyDimens.RadiusButton),
-                color = Color(0xFFECE9DF),
-                border = BorderStroke(1.dp, Color(0xFFD8D3C5))
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Text(
                     text = stringResource(R.string.server_config_mdns_empty),
@@ -147,7 +147,7 @@ private fun MdnsServerResultRow(
             Surface(
                 modifier = Modifier.size(40.dp),
                 shape = CircleShape,
-                color = Color(0xFFEAF3EE)
+                color = com.azuredevid.cassy.ui.theme.statusOkBg()
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -195,12 +195,12 @@ private fun MdnsSignalLatencyBadge(latencyMs: Long) {
     }
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color(0xFFECE9DF)
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Text(
-            text = "${stringResource(signalRes)} • ${stringResource(R.string.server_config_mdns_latency, latencyMs)}",
+            text = "${stringResource(signalRes)} / ${stringResource(R.string.server_config_mdns_latency, latencyMs)}",
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF2B3834),
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }

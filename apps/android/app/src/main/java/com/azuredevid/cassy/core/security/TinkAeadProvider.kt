@@ -3,6 +3,7 @@ package com.azuredevid.cassy.core.security
 import android.content.Context
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeyTemplates
+import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 
@@ -21,7 +22,7 @@ class AndroidTinkAeadCipher(context: Context) : AeadCipher {
             .withMasterKeyUri(MASTER_KEY_URI)
             .build()
             .keysetHandle
-        keysetHandle.getPrimitive(Aead::class.java)
+        keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
     }
 
     override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): ByteArray =

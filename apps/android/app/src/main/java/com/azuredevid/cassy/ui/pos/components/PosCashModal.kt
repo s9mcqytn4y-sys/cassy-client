@@ -155,11 +155,10 @@ fun PosCashModal(
             }
         }
 
-        CassyTextField(
-            value = cashTenderedStr,
-            onValueChange = { cashTenderedStr = it.filter { ch -> ch.isDigit() } },
-            label = stringResource(R.string.input_cash_tendered_label),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        com.azuredevid.cassy.ui.designsystem.CassyRupiahTextField(
+            valueDigits = cashTenderedStr,
+            onValueDigitsChange = { cashTenderedStr = it },
+            label = stringResource(R.string.input_cash_tendered_label)
         )
 
         Surface(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -27,11 +28,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.azuredevid.cassy.R
@@ -59,6 +62,8 @@ fun PrinterSettingsTab(
     onAdd: () -> Unit,
     onEdit: (StorePrinter) -> Unit,
     onTest: (StorePrinter) -> Unit,
+    onPrintTestSlip: (StorePrinter) -> Unit = {},
+    onToggleCashDrawer: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -69,10 +74,41 @@ fun PrinterSettingsTab(
         verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceLg)
     ) {
         CassyCard {
-            CassySectionHeader(
-                title = stringResource(R.string.printer_tab_title),
-                subtitle = stringResource(if (state.canManage) R.string.printer_tab_desc else R.string.printer_tab_desc_readonly)
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceMd)) {
+                CassySectionHeader(
+                    title = stringResource(R.string.printer_tab_title),
+                    subtitle = stringResource(if (state.canManage) R.string.printer_tab_desc else R.string.printer_tab_desc_readonly)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
+                        .toggleable(
+                            value = state.cashDrawerEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleCashDrawer
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = CassyDimens.SpaceMd)) {
+                        Text(
+                            text = stringResource(R.string.printer_cash_drawer_toggle_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.printer_cash_drawer_toggle_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.cashDrawerEnabled,
+                        onCheckedChange = null
+                    )
+                }
+            }
         }
 
         state.message?.takeIf { state.editor == null }?.let {
@@ -101,15 +137,25 @@ fun PrinterSettingsTab(
                 printer = printer,
                 canEdit = state.canManage && printer.station in StorePrinter.TABLET_STATIONS,
                 isTesting = state.testingId == printer.id,
+                isPrintingTest = state.printingTestId == printer.id,
                 onEdit = { onEdit(printer) },
-                onTest = { onTest(printer) }
+                onTest = { onTest(printer) },
+                onPrintTestSlip = { onPrintTestSlip(printer) }
             )
         }
     }
 }
 
 @Composable
-private fun PrinterRow(printer: StorePrinter, canEdit: Boolean, isTesting: Boolean, onEdit: () -> Unit, onTest: () -> Unit) {
+private fun PrinterRow(
+    printer: StorePrinter,
+    canEdit: Boolean,
+    isTesting: Boolean,
+    isPrintingTest: Boolean,
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onPrintTestSlip: () -> Unit
+) {
     CassyCard {
         Column(verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)) {
@@ -151,9 +197,17 @@ private fun PrinterRow(printer: StorePrinter, canEdit: Boolean, isTesting: Boole
                     CassySecondaryButton(
                         text = stringResource(R.string.printer_btn_test),
                         onClick = onTest,
-                        enabled = !isTesting,
+                        enabled = !isTesting && !isPrintingTest,
                         loading = isTesting,
                         icon = if (printer.isBluetooth) Icons.Rounded.Bluetooth else Icons.Rounded.NetworkCheck,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CassySecondaryButton(
+                        text = stringResource(R.string.printer_btn_print_test_slip),
+                        onClick = onPrintTestSlip,
+                        enabled = !isTesting && !isPrintingTest,
+                        loading = isPrintingTest,
+                        icon = Icons.Rounded.Print,
                         modifier = Modifier.weight(1f)
                     )
                 }

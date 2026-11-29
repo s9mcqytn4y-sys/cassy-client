@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, Clock, Copy, RefreshCw } from "lucide-react";
 import { useLocale } from "@/components/Providers";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
+import { Sheet } from "@/components/Sheet";
 import { StateIllustration } from "@/components/StateIllustration";
 import { formatIdr } from "@/lib/format";
 import { BankPicker, bankMeta, METHOD_LABEL, MidtransTrustFooter, PaymentChannelLogo } from "./PaymentMethodPicker";
@@ -59,7 +60,7 @@ export function PaymentView({
   emailReceiptEnabled?: boolean;
   canSelfCancel?: boolean;
   cancelling?: boolean;
-  onCancelOrder?: () => void;
+  onCancelOrder?: (reason?: string) => void;
   onToggleSound: () => void;
   onNewQr: () => void;
   onSwitch: (method: PayMethod, bank?: BankCode) => void;
@@ -74,6 +75,8 @@ export function PaymentView({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState<string>("");
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -295,9 +298,9 @@ export function PaymentView({
                   }}
                 />
               ) : null}
-              <details className="rounded-xl bg-[#F7F5F0] px-4 py-3 text-left text-[#17211E]">
-                <summary className="cursor-pointer list-none text-sm font-bold marker:hidden">{t.qrisHowTitle}</summary>
-                <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#4B5854]">
+              <details className="rounded-xl bg-canvas px-4 py-3 text-left text-ink">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center text-sm font-bold marker:hidden">{t.qrisHowTitle}</summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-subink">
                   <li>{t.qrisStep1}</li>
                   <li>{t.qrisStep2}</li>
                   <li>{t.qrisStep3}</li>
@@ -346,26 +349,67 @@ export function PaymentView({
             type="button"
             disabled={retrying}
             onClick={onCheckStatus}
-            className="btn-secondary inline-flex min-h-[44px] items-center gap-1.5 px-4 text-sm font-semibold motion-safe:transition-transform motion-safe:active:scale-[0.98]"
+            className="btn-secondary inline-flex min-h-[48px] items-center gap-1.5 px-4 text-sm font-semibold motion-safe:transition-transform motion-safe:active:scale-[0.98]"
           >
             <RefreshCw size={14} aria-hidden="true" />
             <span>{t.checkStatus}</span>
           </button>
         ) : null}
-        <button type="button" onClick={onBack} className="btn-secondary min-h-[44px] px-5 font-semibold motion-safe:transition-transform motion-safe:active:scale-[0.98]">
+        <button type="button" onClick={onBack} className="btn-secondary min-h-[48px] px-5 font-semibold motion-safe:transition-transform motion-safe:active:scale-[0.98]">
           {t.back}
         </button>
         {canSelfCancel && onCancelOrder ? (
           <button
             type="button"
             disabled={retrying || cancelling}
-            onClick={onCancelOrder}
-            className="min-h-[44px] cursor-pointer rounded-xl border border-[var(--state-err-fg)]/30 bg-surface px-4 text-sm font-semibold text-[var(--state-err-fg)] transition hover:bg-[var(--state-err-bg)] disabled:opacity-50"
+            onClick={() => setCancelOpen(true)}
+            className="min-h-[48px] cursor-pointer rounded-xl border border-[var(--state-err-fg)]/30 bg-surface px-4 text-sm font-semibold text-[var(--state-err-fg)] transition hover:bg-[var(--state-err-bg)] disabled:opacity-50"
           >
             {cancelling ? t.cancellingOrder : t.cancelOrder}
           </button>
         ) : null}
       </div>
+
+      {cancelOpen && onCancelOrder ? (
+        <Sheet title={t.cancelConfirmTitle} onClose={() => setCancelOpen(false)}>
+          <p className="text-left text-sm leading-relaxed text-subink">{t.cancelConfirmBody}</p>
+          <p className="mt-4 text-left text-xs font-bold uppercase tracking-wide text-subink">{t.cancelReasonLabel}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {[t.cancelReasonChangeMenu, t.cancelReasonChangePayment, t.cancelReasonCancelVisit].map((r) => {
+              const selected = cancelReason === r;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setCancelReason(selected ? "" : r)}
+                  className={`min-h-[48px] cursor-pointer rounded-full border px-4 text-xs font-semibold transition ${
+                    selected ? "border-brand bg-brand text-brand-fg" : "border-subtle bg-canvas text-ink"
+                  }`}
+                >
+                  {r}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+            <button type="button" onClick={() => setCancelOpen(false)} className="btn-secondary min-h-[48px] flex-1 rounded-xl font-semibold">
+              {t.cancelKeepOrder}
+            </button>
+            <button
+              type="button"
+              disabled={cancelling}
+              onClick={() => {
+                setCancelOpen(false);
+                onCancelOrder(cancelReason || undefined);
+              }}
+              className="min-h-[48px] flex-1 cursor-pointer rounded-xl bg-[var(--state-err-fg)] px-4 font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+            >
+              {cancelling ? t.cancellingOrder : t.cancelConfirmCta}
+            </button>
+          </div>
+        </Sheet>
+      ) : null}
     </section>
   );
 }

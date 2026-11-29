@@ -194,3 +194,16 @@ test.describe("kartu QR pada layar 360 x 640", () => {
     await expect(page.getByText(/Bayar sebelum/)).toBeInViewport({ ratio: 1 });
   });
 });
+
+test.describe("security boundary TB-5 (client hygiene)", () => {
+  test("guest PWA never stores bearer tokens or Midtrans keys in localStorage", async ({ page }) => {
+    await mockStore(page);
+    await mockCheckout(page);
+    await openCart(page);
+    await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+    await expect(page.getByRole("heading", { name: "Pindai QRIS" })).toBeVisible();
+
+    const dumped = await page.evaluate(() => JSON.stringify(window.localStorage));
+    expect(dumped).not.toMatch(/SB-Mid-server-|Mid-server-|eyJ[A-Za-z0-9_-]{10,}\./);
+  });
+});

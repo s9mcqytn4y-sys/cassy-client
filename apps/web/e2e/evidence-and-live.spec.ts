@@ -7,17 +7,21 @@ import { json, mockCheckout, mockStore } from "./mocks";
 
 const captureEvidence = process.env.PLAYWRIGHT_CAPTURE_EVIDENCE === "1";
 const runLiveApi = process.env.PLAYWRIGHT_LIVE_API === "1";
-const screenshotRoot = path.resolve(process.cwd(), "screenshots", "ui-v2.5.0");
+const screenshotRoot = process.env.PLAYWRIGHT_SCREENSHOT_DIR
+  ? path.resolve(process.env.PLAYWRIGHT_SCREENSHOT_DIR)
+  : path.resolve(process.cwd(), "screenshots", "latest");
 
 const SENOPATI_QR = "qr_senopati_m01_7f8a9b2c3d4e5f6a7b8c9d01";
 
-function viewportSuffix(testInfo: TestInfo): "Desktop" | "Mobile" {
-  return testInfo.project.name === "mobile-safari" ? "Mobile" : "Desktop";
+function viewportSuffix(testInfo: TestInfo): "Tablet1280" | "Mobile390" {
+  return testInfo.project.name === "mobile-safari" ? "Mobile390" : "Tablet1280";
 }
 
 async function setViewportForEvidence(page: Page, testInfo: TestInfo) {
-  if (testInfo.project.name !== "mobile-safari") {
-    await page.setViewportSize({ width: 1440, height: 900 });
+  if (testInfo.project.name === "mobile-safari") {
+    await page.setViewportSize({ width: 390, height: 844 });
+  } else {
+    await page.setViewportSize({ width: 1280, height: 800 });
   }
 }
 
@@ -181,7 +185,7 @@ test.describe("UI v2.5.0 Visual Evidence & Regression Suite", () => {
 
     await page.route("**/api/v1/public/qr/MAINT", (r) => r.fulfill(json({ code: "MAINTENANCE" }, 503)));
     await page.goto("/order/MAINT");
-    await expect(page.locator('img[src="/brand/illustrations/state-maintenance.svg"]')).toBeVisible();
+    await expect(page.locator('img[src="/brand/states/state-503.svg"]')).toBeVisible();
     await saveShot(page, testInfo, "Errors", "MaintenanceMode");
   });
 });

@@ -84,24 +84,15 @@ fun PosTabSplitSection(
                 modifier = Modifier.weight(1f)
             )
             val guests = pluralStringResource(R.plurals.tab_split_guests, splitCount, splitCount)
-            StepButton(
-                icon = Icons.Rounded.Remove,
-                description = stringResource(R.string.tab_split_a11y_fewer),
-                enabled = !isBusy && splitCount > 1,
-                onClick = { onSplitCountChange(splitCount - 1) }
-            )
-            Text(
-                text = if (splitCount > 1) guests else stringResource(R.string.tab_split_none),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 88.dp)
-            )
-            StepButton(
-                icon = Icons.Rounded.Add,
-                description = stringResource(R.string.tab_split_a11y_more),
-                enabled = !isBusy && splitCount < MAX_SHARES,
-                onClick = { onSplitCountChange(splitCount + 1) }
+            com.azuredevid.cassy.ui.designsystem.CassyQuantityStepper(
+                valueText = if (splitCount > 1) guests else stringResource(R.string.tab_split_none),
+                onDecrement = { onSplitCountChange(splitCount - 1) },
+                onIncrement = { onSplitCountChange(splitCount + 1) },
+                decrementDescription = stringResource(R.string.tab_split_a11y_fewer),
+                incrementDescription = stringResource(R.string.tab_split_a11y_more),
+                decrementEnabled = !isBusy && splitCount > 1,
+                incrementEnabled = !isBusy && splitCount < MAX_SHARES,
+                valueMinWidth = 88.dp
             )
         }
         if (splitCount > 1) {
@@ -169,24 +160,15 @@ fun PosItemSplitDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            StepButton(
-                icon = Icons.Rounded.Remove,
-                description = stringResource(R.string.tab_split_a11y_fewer),
-                enabled = !isBusy && draft.guests > 2,
-                onClick = { onGuestsChange(draft.guests - 1) }
-            )
-            Text(
-                text = pluralStringResource(R.plurals.tab_split_guests, draft.guests, draft.guests),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 88.dp)
-            )
-            StepButton(
-                icon = Icons.Rounded.Add,
-                description = stringResource(R.string.tab_split_a11y_more),
-                enabled = !isBusy && draft.guests < minOf(MAX_SHARES, draft.units.size),
-                onClick = { onGuestsChange(draft.guests + 1) }
+            com.azuredevid.cassy.ui.designsystem.CassyQuantityStepper(
+                valueText = pluralStringResource(R.plurals.tab_split_guests, draft.guests, draft.guests),
+                onDecrement = { onGuestsChange(draft.guests - 1) },
+                onIncrement = { onGuestsChange(draft.guests + 1) },
+                decrementDescription = stringResource(R.string.tab_split_a11y_fewer),
+                incrementDescription = stringResource(R.string.tab_split_a11y_more),
+                decrementEnabled = !isBusy && draft.guests > 2,
+                incrementEnabled = !isBusy && draft.guests < minOf(MAX_SHARES, draft.units.size),
+                valueMinWidth = 88.dp
             )
         }
         draft.units.forEachIndexed { index, unit ->
@@ -282,22 +264,6 @@ private fun SplitShares(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StepButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(CassyDimens.RadiusButton),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        contentPadding = PaddingValues(0.dp),
-        modifier = Modifier
-            .size(CassyDimens.TouchTargetMin)
-            .semantics { contentDescription = description }
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 

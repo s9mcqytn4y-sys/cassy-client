@@ -98,7 +98,8 @@ class DataStorePrinterSettingsRepository(
                     kitchenCopies = config.kitchenCopies.coerceIn(1, 5),
                     expediterCopies = config.expediterCopies.coerceIn(1, 5),
                     receiptCopies = config.receiptCopies.coerceIn(1, 5),
-                    receiptFooter = config.receiptFooter.trim()
+                    receiptFooter = config.receiptFooter.trim(),
+                    cashDrawerEnabled = config.cashDrawerEnabled
                 )
             }
         }

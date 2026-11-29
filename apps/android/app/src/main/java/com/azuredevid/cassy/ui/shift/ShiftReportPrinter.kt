@@ -70,7 +70,9 @@ internal class ShiftReportPrinter(
     }
 
     suspend fun kickDrawerIfConfigured(onEffect: suspend (ShiftUiEffect) -> Unit) {
-        val endpoint = printerSettings.getConfig().cashierEndpoint()
+        val config = printerSettings.getConfig()
+        if (!config.cashDrawerEnabled) return
+        val endpoint = config.cashierEndpoint()
         if (endpoint == null) {
             onEffect(ShiftUiEffect.ShowToast(UiText.res(R.string.shift_msg_drawer_no_ip)))
             return

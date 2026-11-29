@@ -73,42 +73,13 @@ fun StoreFeatureFlagsTab(
                     val title = stringResource(item.titleRes)
                     val checked = state.featureFlags[item.key] ?: true
                     val busy = state.updatingFeatureKey == item.key
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
-                            .padding(vertical = CassyDimens.SpaceXs),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = CassyDimens.SpaceMd)
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface
-                            )
-                            Text(
-                                text = stringResource(item.descRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = checked,
-                            enabled = !busy,
-                            onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleFeatureFlag(item.key, it)) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.onPrimary,
-                                checkedTrackColor = colors.primary
-                            ),
-                            modifier = Modifier.semantics { contentDescription = title }
-                        )
-                    }
+                    com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                        title = title,
+                        subtitle = stringResource(item.descRes),
+                        checked = checked,
+                        enabled = !busy,
+                        onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleFeatureFlag(item.key, it)) }
+                    )
                     if (index < GUEST_V4_FEATURE_FLAGS.lastIndex) {
                         HorizontalDivider(color = colors.outlineVariant)
                     }

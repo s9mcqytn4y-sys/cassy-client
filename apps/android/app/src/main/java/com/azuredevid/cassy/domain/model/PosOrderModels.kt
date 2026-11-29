@@ -3,7 +3,8 @@ package com.azuredevid.cassy.domain.model
 data class CreatePosOrderItemInput(
     val productId: String,
     val quantity: Int,
-    val notes: String = ""
+    val notes: String = "",
+    val variantId: String? = null
 )
 
 data class CreatePosOrderInput(
@@ -13,6 +14,8 @@ data class CreatePosOrderInput(
     val customerPhone: String? = null,
     val orderType: String,
     val billingMode: String = "pay_first",
+    val salesChannelId: String? = null,
+    val externalOrderRef: String? = null,
     val expectedTotal: Long? = null,
     val expectedQuoteFingerprint: String? = null,
     val notes: String = "",
@@ -57,7 +60,8 @@ data class InitiatePosPaymentInput(
     val method: String,
     val cashTenderedAmount: Long? = null,
     val drawerId: String? = null,
-    val splitId: String? = null
+    val splitId: String? = null,
+    val reconciliationRef: String? = null
 )
 
 data class PosPaymentAttempt(

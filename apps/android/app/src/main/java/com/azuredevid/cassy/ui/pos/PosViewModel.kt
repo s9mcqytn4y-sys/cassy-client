@@ -10,6 +10,7 @@ import com.azuredevid.cassy.core.coroutines.runCatchingCancellable
 import com.azuredevid.cassy.core.hardware.KdsTicketRouter
 import com.azuredevid.cassy.core.hardware.BluetoothPrinterClient
 import com.azuredevid.cassy.core.hardware.PrinterPort9100Manager
+import com.azuredevid.cassy.core.hardware.UnifiedEscPosPrinter
 import com.azuredevid.cassy.core.security.SessionManager
 import com.azuredevid.cassy.data.local.OfflineSyncCoordinator
 import com.azuredevid.cassy.data.model.CatalogProduct
@@ -21,6 +22,7 @@ import com.azuredevid.cassy.domain.repository.OrderQuoteRepository
 import com.azuredevid.cassy.domain.repository.PosOrderDiscountInput
 import com.azuredevid.cassy.domain.repository.PosOrderRepository
 import com.azuredevid.cassy.domain.repository.PosOrderVoidInput
+import com.azuredevid.cassy.domain.repository.PosRefundPaymentInput
 import com.azuredevid.cassy.domain.repository.PosTable
 import com.azuredevid.cassy.domain.repository.PrinterSettingsRepository
 import com.azuredevid.cassy.domain.repository.RealtimeEventSource
@@ -78,7 +80,10 @@ class PosViewModel(
         printDispatcher = printDispatcher,
         tabCoordinator = tabCoordinator,
         soundPlayer = soundPlayer,
-        bluetoothPrinter = bluetoothPrinter
+        bluetoothPrinter = bluetoothPrinter,
+        offlineSyncCoordinator = offlineSyncCoordinator,
+        storeSlugProvider = { sessionManager.getStoreSlug() },
+        cashierIdProvider = { sessionManager.currentSession()?.staff?.userId }
     )
 
     private val _uiState = MutableStateFlow(
@@ -177,10 +182,16 @@ class PosViewModel(
                 }
                 if (event.type.equals("order.cancelled", ignoreCase = true) ||
                     event.type.equals("order.paid", ignoreCase = true) ||
+                    event.type.equals("order.served", ignoreCase = true) ||
                     event.type.equals("order.item_voided", ignoreCase = true) ||
-                    event.type.equals("order.round_submitted", ignoreCase = true)
+                    event.type.equals("order.round_submitted", ignoreCase = true) ||
+                    event.type.startsWith("table.", ignoreCase = true) ||
+                    event.type.contains("refund", ignoreCase = true)
                 ) {
                     if (tableTabRepository != null) loadTables()
+                    if (event.type.contains("refund", ignoreCase = true)) {
+                        loadInitialData()
+                    }
                 }
                 if (event.type.equals("print_job.failed", ignoreCase = true)) {
                     val kind = event.payloadString("kind").orEmpty().ifBlank { "struk" }
@@ -287,9 +298,41 @@ class PosViewModel(
     }
 
     fun selectSalesChannel(channelId: String?) {
-        if (_uiState.value.isCartLocked) return
-        _uiState.update { it.copy(selectedSalesChannelId = channelId) }
+        if (_uiState.value.isCartLocked || _uiState.value.tableId != null) return
+        _uiState.update { current ->
+            val cleanId = channelId?.takeIf { it.isNotBlank() }
+            if (cleanId != null) {
+                savedStateHandle[KEY_ORDER_TYPE] = "TAKEAWAY"
+                savedStateHandle[KEY_TABLE_NAME] = ""
+                current.copy(
+                    selectedSalesChannelId = cleanId,
+                    orderType = "TAKEAWAY",
+                    tableName = "",
+                    pendingOrder = null,
+                    pendingOrderIdempotencyKey = null
+                )
+            } else {
+                current.copy(
+                    selectedSalesChannelId = null,
+                    externalOrderRef = "",
+                    pendingOrder = null,
+                    pendingOrderIdempotencyKey = null
+                )
+            }
+        }
         refreshQuote()
+    }
+
+    fun updateExternalOrderRef(reference: String) {
+        if (_uiState.value.isCartLocked) return
+        val cleaned = reference.filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == '#' || it == ' ' }.take(64)
+        _uiState.update {
+            it.copy(
+                externalOrderRef = cleaned,
+                pendingOrder = null,
+                pendingOrderIdempotencyKey = null
+            )
+        }
     }
 
     fun lookupCustomerByPhone(phone: String) {
@@ -401,6 +444,43 @@ class PosViewModel(
         }
     }
 
+    /**
+     * Refunds the latest settled order payment (`POST /api/v1/pos/orders/{id}/payments/{payment_id}/refund`).
+     * Supports cash drawer refund (kicking RJ11 if enabled) and owner-only bank transfer refund, plus stock restoration.
+     */
+    fun refundLastSettledOrder(input: PosRefundPaymentInput) {
+        val orderId = _uiState.value.lastSettledOrderId?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            val detail = posOrderRepository.getOrder(orderId).getOrElse { err ->
+                _effects.emit(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_refund_failed), CassyToastTone.ERROR))
+                return@launch
+            }
+            val payment = detail.payments.firstOrNull {
+                it.status.equals("paid", ignoreCase = true) || it.status.equals("settled", ignoreCase = true)
+            } ?: detail.payments.firstOrNull()
+            if (payment == null || payment.id.isBlank()) {
+                _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_refund_no_payment), CassyToastTone.ERROR))
+                return@launch
+            }
+            posOrderRepository.refundPayment(orderId, payment.id, input)
+                .onSuccess {
+                    _uiState.update { state ->
+                        if (state.lastSettledOrderId == orderId) state.copy(lastSettledOrderId = null) else state
+                    }
+                    if (input.refundMethod.equals("cash", ignoreCase = true)) {
+                        kickDrawerForSplitCash()
+                    }
+                    if (input.restoreStock) {
+                        loadInitialData()
+                    }
+                    _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_refund_completed), CassyToastTone.SUCCESS))
+                }
+                .onFailure { err ->
+                    _effects.emit(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_refund_failed), CassyToastTone.ERROR))
+                }
+        }
+    }
+
     fun updateTableName(tableName: String) {
         if (_uiState.value.isCartLocked || _uiState.value.activeTabId != null) return
         val trimmed = tableName.trim()
@@ -433,16 +513,38 @@ class PosViewModel(
         refreshQuote()
     }
 
-    fun addProductToCart(product: CatalogProduct) {
+    fun addProductToCart(
+        product: CatalogProduct,
+        variant: com.azuredevid.cassy.data.model.CatalogVariant? = null,
+        notes: String = ""
+    ) {
         if (_uiState.value.isCartLocked || _uiState.value.pendingSplitId != null || !product.isAvailable) return
+        val effectiveVariant = variant ?: product.variants.firstOrNull { it.isDefault && it.available }
+            ?: product.variants.firstOrNull { it.available }
+        val variantId = effectiveVariant?.id?.takeIf { product.variants.size > 1 || variant != null }
+        val variantName = effectiveVariant?.name?.takeIf { product.variants.size > 1 || variant != null }.orEmpty()
+        val unitPrice = effectiveVariant?.price ?: product.basePriceIdr
+        val cleanNotes = notes.trim()
         _uiState.update { state ->
-            val existingIndex = state.cart.indexOfFirst { it.product.id == product.id && !it.isSentToKitchen }
+            val existingIndex = state.cart.indexOfFirst {
+                it.product.id == product.id &&
+                    it.variantId == variantId &&
+                    it.notes == cleanNotes &&
+                    !it.isSentToKitchen
+            }
             val updatedCart = if (existingIndex >= 0) {
                 state.cart.mapIndexed { idx, item ->
                     if (idx == existingIndex) item.copy(quantity = item.quantity + 1) else item
                 }
             } else {
-                state.cart + CartItem(product = product, quantity = 1)
+                state.cart + CartItem(
+                    product = product,
+                    quantity = 1,
+                    notes = cleanNotes,
+                    variantId = variantId,
+                    variantName = variantName,
+                    unitPriceIdr = unitPrice
+                )
             }
             state.copy(
                 cart = updatedCart,
@@ -456,20 +558,38 @@ class PosViewModel(
     }
 
     fun increaseItemQuantity(productId: String) {
-        val product = _uiState.value.cart.firstOrNull { it.product.id == productId }?.product ?: return
-        addProductToCart(product)
+        val target = _uiState.value.cart.firstOrNull { it.product.id == productId && !it.isSentToKitchen }
+            ?: _uiState.value.cart.firstOrNull { it.product.id == productId }
+            ?: return
+        increaseCartItem(target)
+    }
+
+    fun increaseCartItem(target: CartItem) {
+        if (_uiState.value.isCartLocked || _uiState.value.pendingSplitId != null) return
+        val variant = target.variantId?.let { vid -> target.product.variants.firstOrNull { it.id == vid } }
+        addProductToCart(target.product, variant, target.notes)
     }
 
     fun decreaseItemQuantity(productId: String) {
+        val target = _uiState.value.cart.firstOrNull { it.product.id == productId && !it.isSentToKitchen } ?: return
+        decreaseCartItem(target)
+    }
+
+    fun decreaseCartItem(target: CartItem) {
         if (_uiState.value.isCartLocked || _uiState.value.pendingSplitId != null) return
         _uiState.update { state ->
+            var decremented = false
             val updatedCart = state.cart.mapNotNull { item ->
-                if (item.product.id != productId || item.isSentToKitchen) {
-                    item
-                } else if (item.quantity > 1) {
-                    item.copy(quantity = item.quantity - 1)
+                if (!decremented &&
+                    !item.isSentToKitchen &&
+                    item.product.id == target.product.id &&
+                    item.variantId == target.variantId &&
+                    item.notes == target.notes
+                ) {
+                    decremented = true
+                    if (item.quantity > 1) item.copy(quantity = item.quantity - 1) else null
                 } else {
-                    null
+                    item
                 }
             }
             state.copy(
@@ -495,12 +615,28 @@ class PosViewModel(
 
     fun selectTable(table: PosTable) {
         val snapshot = _uiState.value
-        if (snapshot.isCartLocked || snapshot.activeTabId != null || snapshot.cart.any { it.isSentToKitchen }) return
+        if (snapshot.isCartLocked) return
+        val unsentItems = snapshot.cart.filterNot { it.isSentToKitchen }
         savedStateHandle[KEY_TABLE_NAME] = table.tableNumber
+        savedStateHandle[KEY_ORDER_TYPE] = "DINE-IN"
         _uiState.update {
-            it.copy(tableId = table.id, tableName = table.tableNumber, pendingOrder = null, pendingOrderIdempotencyKey = null)
+            it.copy(
+                orderType = "DINE-IN",
+                tableId = table.id,
+                tableName = table.tableNumber,
+                activeTabId = null,
+                cart = unsentItems,
+                pendingOrder = null,
+                pendingOrderIdempotencyKey = null,
+                pendingSplitId = null,
+                tabSplits = emptyList(),
+                tabSplitCount = 1
+            )
         }
-        if (table.isFree) return
+        if (table.isFree) {
+            refreshQuote()
+            return
+        }
         val repo = tableTabRepository ?: return
         viewModelScope.launch {
             repo.openTab(UUID.randomUUID().toString(), table.id, table.tableNumber).onSuccess { tab ->
@@ -508,6 +644,92 @@ class PosViewModel(
             }.onFailure { err ->
                 _effects.emit(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_tab_open_failed)))
             }
+        }
+    }
+
+    /**
+     * SCAMPER Substitute: Detaches the currently focused table tab from the local POS cart without
+     * closing or voiding it on the server, so the cashier can immediately serve a walk-in guest.
+     */
+    fun parkActiveTab() {
+        if (_uiState.value.isCartLocked || _uiState.value.tableId == null) return
+        quoteJob?.cancel()
+        savedStateHandle[KEY_TABLE_NAME] = ""
+        savedStateHandle[KEY_ORDER_TYPE] = "TAKEAWAY"
+        _uiState.update {
+            it.copy(
+                orderType = "TAKEAWAY",
+                tableId = null,
+                tableName = "",
+                activeTabId = null,
+                pendingTabKey = null,
+                pendingRoundKey = null,
+                pendingSplitId = null,
+                tabSplits = emptyList(),
+                tabSplitCount = 1,
+                pendingOrder = null,
+                pendingOrderIdempotencyKey = null,
+                cart = emptyList(),
+                quote = null,
+                isQuoting = false,
+                quoteError = null
+            )
+        }
+        viewModelScope.launch {
+            _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_tab_parked), CassyToastTone.INFO))
+        }
+    }
+
+    /** Marks the last settled order as served (`POST /api/v1/pos/orders/{id}/serve`) for ready-to-serve items. */
+    fun serveLastSettledOrder() {
+        val orderId = _uiState.value.lastSettledOrderId?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            posOrderRepository.serveOrder(orderId)
+                .onSuccess {
+                    _uiState.update { it.copy(lastSettledNeedsServe = false) }
+                    if (tableTabRepository != null) loadTables()
+                    _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_order_served), CassyToastTone.SUCCESS))
+                }
+                .onFailure { err ->
+                    _effects.emit(PosUiEffect.ShowToast(err.toUiText(R.string.msg_generic_error), CassyToastTone.ERROR))
+                }
+        }
+    }
+
+    fun closeFloorSession(sessionId: String) = runFloorAction(R.string.pos_msg_floor_cleared) {
+        closeTableSession(sessionId)
+    }
+
+    fun moveFloorSession(sessionId: String, toTableId: String) = runFloorAction(R.string.pos_msg_floor_moved) {
+        moveTableSession(sessionId, toTableId)
+    }
+
+    fun mergeFloorSession(sessionId: String, targetSessionId: String) = runFloorAction(R.string.pos_msg_floor_merged) {
+        mergeTableSession(sessionId, targetSessionId)
+    }
+
+    fun splitFloorSession(sessionId: String, tableId: String) = runFloorAction(R.string.pos_msg_floor_split) {
+        splitTableSession(sessionId, tableId)
+    }
+
+    fun extendFloorSession(sessionId: String, minutes: Int) = runFloorAction(R.string.pos_msg_floor_extended) {
+        extendTableSession(sessionId, minutes)
+    }
+
+    private fun runFloorAction(
+        successRes: Int,
+        block: suspend TableTabRepository.() -> Result<com.azuredevid.cassy.domain.repository.PosTableSessionSummary>
+    ) {
+        val repo = tableTabRepository ?: return
+        viewModelScope.launch {
+            repo.block()
+                .onSuccess {
+                    loadTables()
+                    _effects.emit(PosUiEffect.ShowToast(UiText.res(successRes), CassyToastTone.SUCCESS))
+                }
+                .onFailure { err ->
+                    _effects.emit(PosUiEffect.ShowToast(err.toUiText(R.string.msg_generic_error), CassyToastTone.ERROR))
+                }
         }
     }
 
@@ -585,7 +807,10 @@ class PosViewModel(
     fun kickDrawerForSplitCash() {
         viewModelScope.launch {
             val config = printerSettings.getConfig()
-            if (config.hasCashierPrinter) printerManager.openCashDrawer(config.cashierPrinterIp, config.cashierPrinterPort)
+            val endpoint = config.cashierEndpoint()
+            if (config.cashDrawerEnabled && endpoint != null) {
+                UnifiedEscPosPrinter(printerManager, bluetoothPrinter).openCashDrawer(endpoint)
+            }
         }
     }
 
@@ -637,6 +862,22 @@ class PosViewModel(
         }
     }
 
+    fun submitPlatformPayment(drawerId: String? = null) {
+        val snapshot = _uiState.value
+        val quote = snapshot.quote ?: return
+        if (snapshot.cart.isEmpty() || snapshot.isSubmittingOrder || snapshot.selectedSalesChannelId == null) return
+        viewModelScope.launch {
+            paymentCoordinator.submitPlatformPayment(
+                stateFlow = _uiState,
+                snapshot = snapshot,
+                quote = quote,
+                drawerId = drawerId,
+                onClearCart = { clearCartAfterPayment(lastOrderId = it) },
+                onEffect = { _effects.emit(it) }
+            )
+        }
+    }
+
     fun refreshQrisStatus() {
         viewModelScope.launch {
             paymentCoordinator.checkQrisStatusOnce(
@@ -678,16 +919,21 @@ class PosViewModel(
     fun kickDrawerManual() {
         viewModelScope.launch {
             val config = printerSettings.getConfig()
-            if (!config.hasCashierPrinter) {
+            val endpoint = config.cashierEndpoint()
+            if (endpoint == null) {
                 _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.msg_cashier_printer_missing)))
                 return@launch
             }
-            printerManager.openCashDrawer(config.cashierPrinterIp, config.cashierPrinterPort)
+            if (!config.cashDrawerEnabled) {
+                _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.printer_cash_drawer_disabled)))
+                return@launch
+            }
+            UnifiedEscPosPrinter(printerManager, bluetoothPrinter).openCashDrawer(endpoint)
                 .onSuccess {
                     _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_drawer_opened)))
                 }
                 .onFailure {
-                    _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_lan_printer_unreachable, config.cashierPrinterIp)))
+                    _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_lan_printer_unreachable, endpoint.displayLabel)))
                 }
         }
     }
@@ -708,7 +954,7 @@ class PosViewModel(
                 _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_kitchen_printer_missing)))
                 return@launch
             }
-            val router = KdsTicketRouter(printerManager)
+            val router = KdsTicketRouter(printerManager, bluetoothPrinter = bluetoothPrinter)
             val result = with(printDispatcher) {
                 router.routeOrderDynamic(
                     orderNumber = snapshot.pendingOrder?.orderNumber?.ifBlank { null } ?: "DAPUR-R${snapshot.dineInRound}",
@@ -716,6 +962,9 @@ class PosViewModel(
                     items = snapshot.cart.toStationItems(),
                     stations = stations,
                     cashierPrinterIp = config.cashierPrinterIp,
+                    cashierPrinterPort = config.cashierPrinterPort,
+                    cashierTransportType = config.cashierTransportType,
+                    cashierBluetoothMac = config.cashierBluetoothMac,
                     deliveryMode = KdsTicketRouter.OrderDeliveryMode.DINE_IN,
                     roundNumber = snapshot.dineInRound
                 )
@@ -746,7 +995,8 @@ class PosViewModel(
                 _effects.emit(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_kitchen_printer_missing_short)))
                 return@launch
             }
-            val router = KdsTicketRouter(printerManager)
+            val router = KdsTicketRouter(printerManager, bluetoothPrinter = bluetoothPrinter)
+            val activeChannel = snapshot.selectedSalesChannel
             val result = with(printDispatcher) {
                 router.routeOrderDynamic(
                     orderNumber = snapshot.pendingOrder?.orderNumber?.ifBlank { null } ?: "REPRINT-R${snapshot.dineInRound}",
@@ -754,12 +1004,17 @@ class PosViewModel(
                     items = snapshot.cart.toStationItems(),
                     stations = stations,
                     cashierPrinterIp = config.cashierPrinterIp,
-                    deliveryMode = if (snapshot.orderType == "DINE-IN") {
-                        KdsTicketRouter.OrderDeliveryMode.DINE_IN
-                    } else {
-                        KdsTicketRouter.OrderDeliveryMode.TAKEAWAY
+                    cashierPrinterPort = config.cashierPrinterPort,
+                    cashierTransportType = config.cashierTransportType,
+                    cashierBluetoothMac = config.cashierBluetoothMac,
+                    deliveryMode = when {
+                        activeChannel != null -> KdsTicketRouter.OrderDeliveryMode.PLATFORM_DELIVERY
+                        snapshot.orderType == "DINE-IN" -> KdsTicketRouter.OrderDeliveryMode.DINE_IN
+                        else -> KdsTicketRouter.OrderDeliveryMode.TAKEAWAY
                     },
-                    roundNumber = snapshot.dineInRound
+                    roundNumber = snapshot.dineInRound,
+                    channelName = activeChannel?.name.orEmpty(),
+                    externalOrderRef = snapshot.externalOrderRef.trim()
                 )
             }
             if (result.errors.isEmpty()) {
@@ -783,6 +1038,8 @@ class PosViewModel(
         quoteJob?.cancel()
         qrisPollJob?.cancel()
         qrisPollJob = null
+        val hadNonKdsItems = _uiState.value.cart.isNotEmpty() &&
+            _uiState.value.cart.all { it.product.prepStation.equals("none", ignoreCase = true) || it.product.productType.equals("retail", ignoreCase = true) }
         _uiState.update {
             it.copy(
                 cart = emptyList(),
@@ -807,8 +1064,11 @@ class PosViewModel(
                 tableId = null,
                 tableName = if (it.tableId != null) "" else it.tableName,
                 splitOrderId = null,
+                selectedSalesChannelId = null,
+                externalOrderRef = "",
                 matchedCustomerStamps = null,
-                lastSettledOrderId = lastOrderId ?: it.lastSettledOrderId
+                lastSettledOrderId = lastOrderId ?: it.lastSettledOrderId,
+                lastSettledNeedsServe = lastOrderId != null && !lastOrderId.startsWith("OFF-") && hadNonKdsItems
             )
         }
     }
@@ -891,7 +1151,13 @@ class PosViewModel(
 
         quoteJob = viewModelScope.launch {
             _uiState.update { it.copy(isQuoting = true, quoteError = null) }
-            orderQuoteRepository.quote(quoteRequestOf(snapshot.cart, snapshot.orderType))
+            orderQuoteRepository.quote(
+                quoteRequestOf(
+                    cart = snapshot.cart,
+                    orderType = snapshot.orderType,
+                    salesChannelId = snapshot.selectedSalesChannelId
+                )
+            )
                 .onSuccess { quote ->
                     _uiState.update { it.copy(quote = quote, isQuoting = false, quoteError = null) }
                 }

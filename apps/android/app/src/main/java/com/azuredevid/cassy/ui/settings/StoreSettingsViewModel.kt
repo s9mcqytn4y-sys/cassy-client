@@ -30,6 +30,7 @@ data class StoreSettingsUiState(
     val isLoading: Boolean = false,
     val selectedTabIndex: Int = 0,
     val hasManageAccess: Boolean = false,
+    val hasOpsAccess: Boolean = false,
     val staffRoleLabel: String = "",
 
     // Midtrans BYOK Form
@@ -98,6 +99,18 @@ data class StoreSettingsUiState(
             if (key.length !in 16..128) return false
             return if (isSandbox) key.startsWith("SB-Mid-server-") else key.startsWith("Mid-server-")
         }
+
+    val hasStoredServerKey: Boolean
+        get() = serverKeyMasked.isNotBlank()
+
+    /**
+     * Allows partial BYOK updates (toggle Midtrans active state, Static QRIS fallback, or Client Key)
+     * without re-typing the raw Server Key when an encrypted key is already stored on the server.
+     */
+    val canSubmitMidtransForm: Boolean
+        get() = isMerchantIdValid &&
+            isClientKeyValid &&
+            (isServerKeyValid || (serverKey.isBlank() && hasStoredServerKey))
 
     val isHeroBannerUrlValid: Boolean
         get() {
@@ -200,10 +213,15 @@ class StoreSettingsViewModel(
                 role.equals("owner", ignoreCase = true) ||
                     session.permissions.any { it == "store.settings.manage" }
                 )
+            val canOps = canManage || (session != null && (
+                role.equals("manager", ignoreCase = true) ||
+                    session.permissions.any { it == "store.ops.manage" }
+                ))
 
             _uiState.update { current ->
                 current.copy(
                     hasManageAccess = canManage,
+                    hasOpsAccess = canOps,
                     staffRoleLabel = role
                 )
             }
@@ -356,7 +374,7 @@ class StoreSettingsViewModel(
                 return@launch
             }
 
-            if (!state.isMerchantIdValid || !state.isClientKeyValid || !state.isServerKeyValid) {
+            if (!state.canSubmitMidtransForm) {
                 val msg = UiText.res(R.string.settings_msg_midtrans_incomplete)
                 _uiState.update {
                     it.copy(
@@ -382,9 +400,9 @@ class StoreSettingsViewModel(
             val env = if (state.isSandbox) MidtransEnvironment.SANDBOX else MidtransEnvironment.PRODUCTION
             val input = PaymentCredentialInput(
                 environment = env,
-                merchantId = state.merchantId,
-                clientKey = state.clientKey,
-                serverKey = state.serverKey,
+                merchantId = state.merchantId.trim(),
+                clientKey = state.clientKey.trim(),
+                serverKey = state.serverKey.trim(),
                 isEnabled = state.isMidtransEnabled,
                 fallbackStaticQrisEnabled = state.fallbackStaticQris,
                 verifyLive = verifyLive
@@ -476,7 +494,7 @@ class StoreSettingsViewModel(
     private fun saveSettings() {
         viewModelScope.launch {
             val state = _uiState.value
-            if (!state.hasManageAccess) {
+            if (!state.hasOpsAccess && !state.hasManageAccess) {
                 val denied = UiText.res(R.string.settings_msg_access_denied)
                 _uiState.update { it.copy(errorMessage = denied) }
                 _effects.emit(StoreSettingsUiEffect.ShowSnackbar(denied, isError = true))
@@ -490,9 +508,9 @@ class StoreSettingsViewModel(
                 qrOrderingPaused = state.qrOrderingPaused,
                 tableTimeLimitMinutes = state.tableTimeLimitMinutes,
                 tableTimerWarningMinutes = state.tableTimerWarningMinutes,
-                // Only a real change is sent, empty included: the server then explains why it rejects an empty list.
+                // Remote payment channels stay owner-only.
                 enabledPaymentMethods = state.enabledPaymentMethods.takeIf {
-                    state.savedPaymentMethods != null && it != state.savedPaymentMethods
+                    state.hasManageAccess && state.savedPaymentMethods != null && it != state.savedPaymentMethods
                 }
             )
 

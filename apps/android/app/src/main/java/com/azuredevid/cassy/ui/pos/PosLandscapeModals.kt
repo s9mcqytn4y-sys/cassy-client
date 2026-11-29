@@ -2,13 +2,18 @@ package com.azuredevid.cassy.ui.pos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.azuredevid.cassy.R
+import com.azuredevid.cassy.domain.repository.PosRefundPaymentInput
 import com.azuredevid.cassy.ui.designsystem.CassyDimens
 import com.azuredevid.cassy.ui.designsystem.CassyModalDialog
 import com.azuredevid.cassy.ui.designsystem.CassyPrimaryButton
@@ -55,7 +64,9 @@ internal fun BoxScope.PosLandscapeModals(
     splitViewModel: SplitSettlementViewModel,
     rupiahFormat: NumberFormat,
     showDigitalReceiptModal: Boolean,
-    onDismissDigitalReceiptModal: () -> Unit
+    onDismissDigitalReceiptModal: () -> Unit,
+    showRefundOrderModal: Boolean = false,
+    onDismissRefundOrderModal: () -> Unit = {}
 ) {
     posState.itemSplit?.let { draft ->
         PosItemSplitDialog(
@@ -211,6 +222,9 @@ internal fun BoxScope.PosLandscapeModals(
     }
 
     if (shiftState.showCloseShiftModal) {
+        val activeRole = org.koin.compose.koinInject<com.azuredevid.cassy.core.security.SessionManager>()
+            .currentSession()?.staff?.role?.lowercase()
+        val isAdminRole = activeRole == "owner" || activeRole == "manager"
         CloseShiftModal(
             currentShift = shiftState.currentShift,
             countedCashInput = shiftState.countedCashInput,
@@ -222,6 +236,15 @@ internal fun BoxScope.PosLandscapeModals(
             printReceiptOnClose = shiftState.printReceiptOnClose,
             isClosing = shiftState.isClosingShift,
             errorMessage = shiftState.errorMessage?.asString(),
+            canForceClose = isAdminRole,
+            onForceClose = {
+                val reasonText = shiftState.varianceReason.ifBlank { shiftState.closeShiftNotes }
+                shiftViewModel.forceCloseCurrentShift(
+                    reason = reasonText,
+                    countedCash = shiftState.countedCashInput.toLongOrNull(),
+                    notes = shiftState.closeShiftNotes.ifBlank { null }
+                )
+            },
             onCountedCashChanged = { shiftViewModel.onCountedCashChanged(it) },
             onVarianceReasonChanged = { shiftViewModel.onVarianceReasonChanged(it) },
             onNotesChanged = { shiftViewModel.onCloseShiftNotesChanged(it) },
@@ -242,6 +265,145 @@ internal fun BoxScope.PosLandscapeModals(
             },
             onDismiss = onDismissDigitalReceiptModal
         )
+    }
+
+    if (showRefundOrderModal && !lastOrderId.isNullOrBlank()) {
+        PosRefundPaymentDialog(
+            orderId = lastOrderId,
+            onConfirmRefund = { input ->
+                posViewModel.refundLastSettledOrder(input)
+                onDismissRefundOrderModal()
+            },
+            onDismiss = onDismissRefundOrderModal
+        )
+    }
+}
+
+@Composable
+private fun PosRefundPaymentDialog(
+    orderId: String,
+    onConfirmRefund: (PosRefundPaymentInput) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var refundMethod by rememberSaveable(orderId) { mutableStateOf("cash") }
+    var restoreStock by rememberSaveable(orderId) { mutableStateOf(true) }
+    var reason by rememberSaveable(orderId) { mutableStateOf("") }
+    var pin by rememberSaveable(orderId) { mutableStateOf("") }
+    var ownerPin by rememberSaveable(orderId) { mutableStateOf("") }
+    var bankName by rememberSaveable(orderId) { mutableStateOf("") }
+    var accountLast4 by rememberSaveable(orderId) { mutableStateOf("") }
+    var transferRef by rememberSaveable(orderId) { mutableStateOf("") }
+
+    val isBankTransfer = refundMethod == "bank_transfer"
+    val canSubmit = reason.trim().length >= 3 &&
+        pin.length == 6 &&
+        (!isBankTransfer || (bankName.trim().isNotEmpty() && accountLast4.length == 4 && transferRef.trim().isNotEmpty()))
+
+    CassyModalDialog(
+        title = stringResource(R.string.pos_refund_modal_title),
+        subtitle = stringResource(R.string.pos_refund_modal_subtitle),
+        icon = Icons.Rounded.CurrencyExchange,
+        maxWidth = CassyDimens.ModalWidthStandard,
+        onDismissRequest = onDismiss,
+        footer = {
+            CassySecondaryButton(
+                text = stringResource(R.string.btn_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            CassyPrimaryButton(
+                text = stringResource(R.string.pos_refund_btn_submit),
+                enabled = canSubmit,
+                onClick = {
+                    onConfirmRefund(
+                        PosRefundPaymentInput(
+                            reason = reason.trim(),
+                            pin = pin,
+                            ownerPin = ownerPin.takeIf { it.length == 6 },
+                            restoreStock = restoreStock,
+                            refundMethod = refundMethod,
+                            bankName = if (isBankTransfer) bankName.trim() else "",
+                            accountLast4 = if (isBankTransfer) accountLast4.trim() else "",
+                            transferReference = if (isBankTransfer) transferRef.trim() else ""
+                        )
+                    )
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    ) {
+        com.azuredevid.cassy.ui.designsystem.CassySegmentedControl(
+            options = listOf(
+                "cash" to stringResource(R.string.pos_refund_method_cash),
+                "bank_transfer" to stringResource(R.string.pos_refund_method_bank)
+            ),
+            selectedKey = refundMethod,
+            onSelect = { refundMethod = it }
+        )
+
+        com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+            title = stringResource(R.string.pos_refund_restore_stock_title),
+            subtitle = stringResource(R.string.pos_refund_restore_stock_desc),
+            checked = restoreStock,
+            onCheckedChange = { restoreStock = it }
+        )
+
+        if (isBankTransfer) {
+            CassyTextField(
+                value = bankName,
+                onValueChange = { bankName = it.take(40) },
+                label = stringResource(R.string.pos_refund_bank_name_label)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
+            ) {
+                CassyTextField(
+                    value = accountLast4,
+                    onValueChange = { accountLast4 = it.filter(Char::isDigit).take(4) },
+                    label = stringResource(R.string.pos_refund_account_last4_label),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.45f)
+                )
+                CassyTextField(
+                    value = transferRef,
+                    onValueChange = { transferRef = it.take(64) },
+                    label = stringResource(R.string.pos_refund_transfer_ref_label),
+                    modifier = Modifier.weight(0.55f)
+                )
+            }
+        }
+
+        CassyTextField(
+            value = reason,
+            onValueChange = { reason = it.take(160) },
+            label = stringResource(R.string.pos_refund_reason_label)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
+        ) {
+            com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
+                value = pin,
+                onValueChange = { pin = it },
+                label = stringResource(R.string.auth_pin_label),
+                modifier = Modifier.weight(1f)
+            )
+            com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
+                value = ownerPin,
+                onValueChange = { ownerPin = it },
+                label = stringResource(R.string.pos_refund_owner_pin_label),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (!canSubmit) {
+            Text(
+                text = stringResource(R.string.pos_refund_helper_incomplete),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

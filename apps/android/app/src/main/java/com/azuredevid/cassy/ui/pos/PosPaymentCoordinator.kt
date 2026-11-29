@@ -29,7 +29,10 @@ internal class PosPaymentCoordinator(
     private val printDispatcher: PosPrintDispatcher,
     private val tabCoordinator: PosTabCoordinator,
     private val soundPlayer: CassySoundPlayer?,
-    private val bluetoothPrinter: BluetoothPrinterClient? = null
+    private val bluetoothPrinter: BluetoothPrinterClient? = null,
+    private val offlineSyncCoordinator: com.azuredevid.cassy.data.local.OfflineSyncCoordinator? = null,
+    private val storeSlugProvider: () -> String? = { null },
+    private val cashierIdProvider: () -> String? = { null }
 ) {
     private val unifiedPrinter = UnifiedEscPosPrinter(printerManager, bluetoothPrinter)
 
@@ -46,12 +49,15 @@ internal class PosPaymentCoordinator(
             return tabCoordinator.closeTab(stateFlow, snapshot) { repo, tabId -> repo.closeTab(tabId) }
         }
         val key = snapshot.pendingOrderIdempotencyKey ?: UUID.randomUUID().toString()
-        val orderTypeApi = if (snapshot.orderType == "DINE-IN") "dine_in" else "takeaway"
+        val channel = snapshot.selectedSalesChannel
+        val orderTypeApi = if (channel != null || snapshot.orderType != "DINE-IN") "takeaway" else "dine_in"
+        val extRef = snapshot.externalOrderRef.trim().ifBlank { null }
         val customer = snapshot.customerName.trim().ifBlank {
-            if (orderTypeApi == "dine_in" && snapshot.tableName.isNotBlank()) {
-                "Tamu ${snapshot.tableName}"
-            } else {
-                "Pelanggan Walk-In"
+            when {
+                channel != null && extRef != null -> "${channel.name} #$extRef"
+                channel != null -> channel.name
+                orderTypeApi == "dine_in" && snapshot.tableName.isNotBlank() -> "Tamu ${snapshot.tableName}"
+                else -> "Pelanggan Walk-In"
             }
         }
         val result = posOrderRepository.createOrder(
@@ -61,13 +67,16 @@ internal class PosPaymentCoordinator(
                 customerName = customer,
                 customerPhone = snapshot.matchedCustomerStamps?.phone?.ifBlank { null },
                 orderType = orderTypeApi,
+                salesChannelId = snapshot.selectedSalesChannelId,
+                externalOrderRef = extRef,
                 expectedTotal = quote.totalAmount,
                 expectedQuoteFingerprint = quote.quoteFingerprint.ifBlank { null },
                 items = snapshot.cart.map {
                     CreatePosOrderItemInput(
                         productId = it.product.id,
                         quantity = it.quantity,
-                        notes = it.notes
+                        notes = it.notes,
+                        variantId = it.variantId
                     )
                 }
             )
@@ -89,6 +98,53 @@ internal class PosPaymentCoordinator(
     ) {
         stateFlow.update { it.copy(isSubmittingOrder = true, settlementError = null) }
         val order = ensureOrderCreated(stateFlow, snapshot, quote).getOrElse { err ->
+            val isOfflineNetwork = err is java.io.IOException ||
+                (err is com.azuredevid.cassy.domain.error.DomainException &&
+                    err.error is com.azuredevid.cassy.domain.error.DomainError.NetworkUnavailable)
+            val storeSlug = storeSlugProvider()?.trim()
+            val coordinator = offlineSyncCoordinator
+            if (isOfflineNetwork &&
+                coordinator != null &&
+                !storeSlug.isNullOrBlank() &&
+                snapshot.tableId == null &&
+                snapshot.selectedSalesChannelId == null &&
+                snapshot.tabSplits.isEmpty() &&
+                snapshot.cart.isNotEmpty()
+            ) {
+                val orderTypeApi = if (snapshot.orderType == "DINE-IN") "dine_in" else "takeaway"
+                val customer = snapshot.customerName.trim().ifBlank { "Pelanggan Walk-In" }
+                val queued = com.azuredevid.cassy.core.coroutines.runCatchingCancellable {
+                    coordinator.enqueueCashOrder(
+                        storeSlug = storeSlug,
+                        orderType = orderTypeApi,
+                        tableNumber = if (orderTypeApi == "dine_in") snapshot.tableName.ifBlank { null } else null,
+                        customerName = customer,
+                        items = snapshot.cart.map {
+                            com.azuredevid.cassy.data.local.OfflineOrderItemPayload(
+                                productId = it.product.id,
+                                quantity = it.quantity,
+                                notes = it.notes,
+                                variantId = it.variantId
+                            )
+                        },
+                        cashReceivedIdr = tenderedAmount,
+                        cashierId = cashierIdProvider()
+                    )
+                }
+                queued.onSuccess { entity ->
+                    val config = printerSettings.getConfig()
+                    val cashierEndpoint = config.cashierEndpoint()
+                    if (config.cashDrawerEnabled && cashierEndpoint != null) {
+                        unifiedPrinter.openCashDrawer(cashierEndpoint)
+                    }
+                    onClearCart(entity.clientOrderId)
+                    val shortRef = "OFF-${entity.clientOrderId.take(6).uppercase()}"
+                    soundPlayer?.play(CassyAudioCue.ORDER_PAID)
+                    onEffect(PosUiEffect.CashPaymentCompleted(shortRef))
+                    onEffect(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_cash_done, shortRef)))
+                    return
+                }
+            }
             stateFlow.update {
                 it.copy(
                     isSubmittingOrder = false,
@@ -112,7 +168,7 @@ internal class PosPaymentCoordinator(
             val settledOrder = res.order ?: order
             val config = printerSettings.getConfig()
             val cashierEndpoint = config.cashierEndpoint()
-            if (res.openDrawer && cashierEndpoint != null) {
+            if (res.openDrawer && config.cashDrawerEnabled && cashierEndpoint != null) {
                 unifiedPrinter.openCashDrawer(cashierEndpoint)
             }
             if (!settlesWholeBill(stateFlow.value, settledOrder)) {
@@ -154,6 +210,89 @@ internal class PosPaymentCoordinator(
                 )
             }
             onEffect(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_cash_failed)))
+        }
+    }
+
+    /**
+     * Settles an external platform delivery order (GoFood, GrabFood, ShopeeFood) via `method = "platform"`
+     * with mandatory `reconciliation_ref` without touching the cash drawer ledger.
+     */
+    suspend fun submitPlatformPayment(
+        stateFlow: MutableStateFlow<PosUiState>,
+        snapshot: PosUiState,
+        quote: OrderQuote,
+        drawerId: String?,
+        onClearCart: (String) -> Unit,
+        onEffect: suspend (PosUiEffect) -> Unit
+    ) {
+        val channel = snapshot.selectedSalesChannel ?: return
+        val reconciliationRef = snapshot.externalOrderRef.trim()
+        if (reconciliationRef.isBlank()) {
+            onEffect(
+                PosUiEffect.ShowToast(
+                    UiText.res(R.string.pos_msg_platform_ref_required),
+                    com.azuredevid.cassy.ui.designsystem.CassyToastTone.WARNING
+                )
+            )
+            return
+        }
+        stateFlow.update { it.copy(isSubmittingOrder = true, settlementError = null) }
+        val order = ensureOrderCreated(stateFlow, snapshot, quote).getOrElse { err ->
+            stateFlow.update {
+                it.copy(
+                    isSubmittingOrder = false,
+                    settlementError = err.toUiText(R.string.pos_msg_order_send_failed)
+                )
+            }
+            onEffect(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_order_send_failed), com.azuredevid.cassy.ui.designsystem.CassyToastTone.ERROR))
+            return
+        }
+
+        posOrderRepository.initiatePayment(
+            InitiatePosPaymentInput(
+                orderId = order.id,
+                idempotencyKey = UUID.randomUUID().toString(),
+                method = "platform",
+                drawerId = drawerId,
+                reconciliationRef = reconciliationRef
+            )
+        ).onSuccess { res ->
+            val settledOrder = res.order ?: order
+            val config = printerSettings.getConfig()
+            val hasFailover = printDispatcher.dispatchReceiptsAndKitchenTickets(
+                state = snapshot,
+                order = settledOrder,
+                cartSnapshot = snapshot.cart,
+                tableLabel = printDispatcher.resolveTableLabel(snapshot),
+                paymentLabel = "${channel.name.uppercase()} ($reconciliationRef)",
+                cashTenderedIdr = null,
+                changeIdr = null,
+                roundingIdr = 0L,
+                config = config,
+                roundNumber = snapshot.dineInRound
+            )
+            if (hasFailover) {
+                stateFlow.update { it.copy(failoverAlert = UiText.res(R.string.pos_msg_station_failover)) }
+            }
+            onClearCart(settledOrder.id)
+            val orderNo = settledOrder.orderNumber.ifBlank { order.id.takeLast(8).uppercase() }
+            soundPlayer?.play(CassyAudioCue.ORDER_PAID)
+            onEffect(PosUiEffect.CashPaymentCompleted(orderNo))
+            onEffect(
+                PosUiEffect.ShowToast(
+                    UiText.res(R.string.pos_msg_platform_paid, channel.name, orderNo),
+                    com.azuredevid.cassy.ui.designsystem.CassyToastTone.SUCCESS
+                )
+            )
+        }.onFailure { err ->
+            soundPlayer?.play(CassyAudioCue.SOFT_ERROR)
+            stateFlow.update {
+                it.copy(
+                    isSubmittingOrder = false,
+                    settlementError = err.toUiText(R.string.pos_msg_platform_failed)
+                )
+            }
+            onEffect(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_platform_failed), com.azuredevid.cassy.ui.designsystem.CassyToastTone.ERROR))
         }
     }
 

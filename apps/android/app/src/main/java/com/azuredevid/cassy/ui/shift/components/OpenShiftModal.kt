@@ -193,13 +193,10 @@ fun OpenShiftModal(
             }
         }
 
-        CassyTextField(
-            value = openingFloatInput,
-            onValueChange = { onOpeningFloatChanged(it.filter(Char::isDigit).take(12)) },
-            label = stringResource(R.string.shift_open_custom_amount),
-            placeholder = "0",
-            visualTransformation = ThousandsSeparatorTransformation,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        com.azuredevid.cassy.ui.designsystem.CassyRupiahTextField(
+            valueDigits = openingFloatInput,
+            onValueDigitsChange = onOpeningFloatChanged,
+            label = stringResource(R.string.shift_open_custom_amount)
         )
 
         CassyTextField(

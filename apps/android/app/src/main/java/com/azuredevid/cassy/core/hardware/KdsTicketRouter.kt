@@ -19,7 +19,8 @@ class KdsTicketRouter(
 
     enum class OrderDeliveryMode {
         DINE_IN,
-        TAKEAWAY
+        TAKEAWAY,
+        PLATFORM_DELIVERY
     }
 
     data class StationPrinterConfig(
@@ -31,7 +32,9 @@ class KdsTicketRouter(
         val copies: Int = 1,
         val transportType: String = "lan",
         val bluetoothMac: String = "",
-        val fallbackEndpoint: PrinterEndpoint? = null
+        val fallbackEndpoint: PrinterEndpoint? = null,
+        val paperWidthMm: Int = 80,
+        val fallbackPaperWidthMm: Int = 80
     ) {
         fun primaryEndpointOrNull(): PrinterEndpoint? = when {
             transportType.equals("bluetooth", ignoreCase = true) && bluetoothMac.isNotBlank() ->
@@ -82,7 +85,9 @@ class KdsTicketRouter(
         roundNumber: Int = 1,
         isRedirected: Boolean = false,
         originalStation: String = "",
-        paperWidth: EscPosReceiptBuilder.PaperWidth = EscPosReceiptBuilder.PaperWidth.WIDTH_80MM
+        paperWidth: EscPosReceiptBuilder.PaperWidth = EscPosReceiptBuilder.PaperWidth.WIDTH_80MM,
+        channelName: String = "",
+        externalOrderRef: String = ""
     ): ByteArray {
         val b = EscPosReceiptBuilder(paperWidth)
 
@@ -103,6 +108,14 @@ class KdsTicketRouter(
         b.row("No. Pesanan:", orderNumber)
         b.row("Tipe Layanan:", deliveryMode.name)
         b.row("Meja / Antrean:", tableOrQueue)
+        if (channelName.isNotBlank()) {
+            b.bold(true)
+            b.row("Kanal Pesanan:", channelName.uppercase())
+            if (externalOrderRef.isNotBlank()) {
+                b.row("Kode Kurir:", externalOrderRef.uppercase())
+            }
+            b.bold(false)
+        }
         if (deliveryMode == OrderDeliveryMode.DINE_IN && roundNumber > 1) {
             b.bold(true)
             b.text("RONDE PESANAN: RONDE #$roundNumber")
@@ -129,6 +142,13 @@ class KdsTicketRouter(
             b.separator('-')
         }
 
+        if (deliveryMode == OrderDeliveryMode.PLATFORM_DELIVERY || channelName.isNotBlank()) {
+            b.alignLeft()
+            b.bold(true)
+            b.text("[ ] SEGEL KEMASAN AMAN & KODE COCOK")
+            b.bold(false)
+        }
+
         b.emptyLine(1)
         b.feedAndCut()
         return b.build()
@@ -148,7 +168,9 @@ class KdsTicketRouter(
         deliveryMode: OrderDeliveryMode = OrderDeliveryMode.DINE_IN,
         roundNumber: Int = 1,
         cashierTransportType: String = "lan",
-        cashierBluetoothMac: String = ""
+        cashierBluetoothMac: String = "",
+        channelName: String = "",
+        externalOrderRef: String = ""
     ): RoutingResult = withContext(ioDispatcher) {
         val errors = mutableListOf<String>()
         val statuses = mutableListOf<StationPrintStatus>()
@@ -189,6 +211,11 @@ class KdsTicketRouter(
             }
 
             // 1. Attempt print to Primary Printer (LAN or Bluetooth)
+            val primaryPaperWidth = if (config.paperWidthMm == 58) {
+                EscPosReceiptBuilder.PaperWidth.WIDTH_58MM
+            } else {
+                EscPosReceiptBuilder.PaperWidth.WIDTH_80MM
+            }
             val ticketBytes = buildKitchenTicket(
                 stationTitle = config.displayName,
                 orderNumber = orderNumber,
@@ -196,7 +223,10 @@ class KdsTicketRouter(
                 items = stationItems,
                 deliveryMode = deliveryMode,
                 roundNumber = roundNumber,
-                isRedirected = false
+                isRedirected = false,
+                paperWidth = primaryPaperWidth,
+                channelName = channelName,
+                externalOrderRef = externalOrderRef
             )
 
             val primaryResult = unifiedPrinter.printRawBytes(primaryEndpoint, ticketBytes.repeatCopies(config.copies))
@@ -217,6 +247,11 @@ class KdsTicketRouter(
                     ?: config.fallbackIp?.takeIf { it.isNotBlank() }?.let { PrinterEndpoint.Lan(it, config.port) }
                     ?: cashierEndpoint
                 if (fallbackEndpoint != null && fallbackEndpoint != primaryEndpoint) {
+                    val fallbackPaperWidth = if (config.fallbackPaperWidthMm == 58) {
+                        EscPosReceiptBuilder.PaperWidth.WIDTH_58MM
+                    } else {
+                        EscPosReceiptBuilder.PaperWidth.WIDTH_80MM
+                    }
                     val redirectedBytes = buildKitchenTicket(
                         stationTitle = config.displayName,
                         orderNumber = orderNumber,
@@ -225,7 +260,10 @@ class KdsTicketRouter(
                         deliveryMode = deliveryMode,
                         roundNumber = roundNumber,
                         isRedirected = true,
-                        originalStation = "${config.displayName} (${primaryEndpoint.displayLabel})"
+                        originalStation = "${config.displayName} (${primaryEndpoint.displayLabel})",
+                        paperWidth = fallbackPaperWidth,
+                        channelName = channelName,
+                        externalOrderRef = externalOrderRef
                     )
 
                     val fallbackResult = unifiedPrinter.printRawBytes(fallbackEndpoint, redirectedBytes)

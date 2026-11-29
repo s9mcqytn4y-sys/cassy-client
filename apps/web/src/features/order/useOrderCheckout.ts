@@ -4,9 +4,42 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Messages } from "@/lib/messages";
 import { normalizeSubmissionText } from "@/lib/sanitize";
-import { toOrderItems, type CartAction, type CartLine } from "./cart";
+import { buildByItemSplits, toOrderItems, type CartAction, type CartLine } from "./cart";
 import { checkoutMessageKey, type ActiveOrder } from "./status";
-import type { BankCode, PaymentInfo, PayMethod, Quote, SplitShareLink } from "./types";
+import type { BankCode, PaymentInfo, PayMethod, Quote, SplitMode, SplitShareLink } from "./types";
+
+interface CreatedOrderItem {
+  id: string;
+  quantity: number;
+  parent_order_item_id?: string | null;
+}
+
+function cacheTrackingToken(idempotencyKey: string, orderId: string, token: string) {
+  try {
+    window.sessionStorage.setItem(`cassy.trackKey:${idempotencyKey}`, token);
+    window.sessionStorage.setItem(`cassy.trackOrder:${orderId}`, token);
+  } catch {
+    // Ignore sessionStorage restrictions.
+  }
+}
+
+function readCachedTrackingToken(idempotencyKey: string, orderId: string): string | null {
+  try {
+    return (
+      window.sessionStorage.getItem(`cassy.trackKey:${idempotencyKey}`) ??
+      window.sessionStorage.getItem(`cassy.trackOrder:${orderId}`) ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+interface PendingSplitPayload {
+  strategy: "equal" | "by_item";
+  split_count?: number;
+  splits?: { label: string; items: { order_item_id: string; quantity: number }[] }[];
+}
 
 interface UseOrderCheckoutParams {
   resume: ActiveOrder | null | undefined;
@@ -15,16 +48,19 @@ interface UseOrderCheckoutParams {
   quote: Quote | null;
   methods: PayMethod[];
   guestName: string;
+  splitMode: SplitMode;
   splitCount: number | null;
+  unitAssignments: Record<string, number>;
   t: Messages;
   dispatch: React.Dispatch<CartAction>;
   setCartOpen: (open: boolean) => void;
+  setSplitMode: (mode: SplitMode) => void;
   setSplitCount: (count: number | null) => void;
   onSessionExpired: () => void;
   onQuoteStale: () => void;
 }
 
-/** Manages guest checkout submission, idempotent payment initiation, and split-bill share link recovery. */
+/** Manages guest checkout submission, idempotent payment initiation, and equal/by_item split share creation. */
 export function useOrderCheckout({
   resume,
   lines,
@@ -32,10 +68,13 @@ export function useOrderCheckout({
   quote,
   methods,
   guestName,
+  splitMode,
   splitCount,
+  unitAssignments,
   t,
   dispatch,
   setCartOpen,
+  setSplitMode,
   setSplitCount,
   onSessionExpired,
   onQuoteStale
@@ -50,10 +89,9 @@ export function useOrderCheckout({
   const [bank, setBank] = useState<BankCode>("bca");
 
   const method = picked && methods.includes(picked) ? picked : methods[0];
-  const pendingSplitCount = useRef<number | null>(null);
+  const pendingSplit = useRef<PendingSplitPayload | null>(null);
   const resumed = useRef(false);
 
-  // One key per method: retrying the same method replays, switching makes a new attempt.
   const initiatePayment = useCallback(
     async (orderId: string, key: string, via: PayMethod, viaBank: BankCode = bank) => {
       const { payment: created } = await apiFetch<{ payment: PaymentInfo }>(
@@ -91,7 +129,6 @@ export function useOrderCheckout({
     } else {
       initiatePayment(saved.id, saved.payKey, method).catch(() => setCheckoutError(t.checkoutFailed));
     }
-    // initiatePayment only depends on bank/setters; the ref limits resume to one run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resume]);
 
@@ -103,34 +140,59 @@ export function useOrderCheckout({
     }
     setPlacing(true);
     setCheckoutError(null);
-    // One key per cart state, so a retry after a dropped connection cannot create a second order.
     const key = (attemptKey.current ??= crypto.randomUUID());
+    const cartSnapshot = lines;
     try {
-      const created = await apiFetch<{ order: { id: string; order_number?: string }; tracking_token?: string }>(
-        "/api/v1/public/guest/orders",
-        {
-          method: "POST",
-          body: {
-            idempotency_key: key,
-            customer_name: normalizeSubmissionText(guestName, 60) || t.guestDefault,
-            expected_quote_fingerprint: quote.quote_fingerprint,
-            items: toOrderItems(lines)
-          }
+      const created = await apiFetch<{
+        order: { id: string; order_number?: string; items?: CreatedOrderItem[] };
+        tracking_token?: string;
+      }>("/api/v1/public/guest/orders", {
+        method: "POST",
+        body: {
+          idempotency_key: key,
+          customer_name: normalizeSubmissionText(guestName, 60) || t.guestDefault,
+          expected_quote_fingerprint: quote.quote_fingerprint,
+          items: toOrderItems(cartSnapshot)
         }
-      );
+      });
       const payKey = `pay_${key}`;
-      setOrder({ id: created.order.id, number: created.order.order_number, tracking: created.tracking_token ?? null, payKey });
-      pendingSplitCount.current = splitCount;
+      if (created.tracking_token) {
+        cacheTrackingToken(key, created.order.id, created.tracking_token);
+      }
+      const resolvedTracking =
+        created.tracking_token ?? readCachedTrackingToken(key, created.order.id) ?? order?.tracking ?? null;
+      setOrder({ id: created.order.id, number: created.order.order_number, tracking: resolvedTracking, payKey });
+
+      const people = Math.max(2, splitCount ?? 2);
+      const createdItems = created.order.items ?? [];
+      let splitBody: PendingSplitPayload | null = null;
+      if (splitMode === "by_item" && createdItems.length >= cartSnapshot.length) {
+        const splits = buildByItemSplits(cartSnapshot, createdItems, people, unitAssignments, t.splitPersonLabel);
+        if (splits.length >= 2) {
+          splitBody = { strategy: "by_item", splits };
+        }
+      }
+      if (!splitBody && splitMode !== "full" && splitCount !== null) {
+        splitBody = { strategy: "equal", split_count: people };
+      }
+      pendingSplit.current = splitBody;
       dispatch({ type: "clear" });
       setCartOpen(false);
-      if (splitCount !== null) {
-        // Splitting only works before any QR exists, so it replaces the first payment (W13).
+
+      if (splitBody) {
         const { links } = await apiFetch<{ links: SplitShareLink[] }>(
           `/api/v1/public/guest/orders/${encodeURIComponent(created.order.id)}/splits`,
-          { method: "POST", body: { strategy: "equal", split_count: splitCount } }
+          { method: "POST", body: splitBody }
         );
-        pendingSplitCount.current = null;
-        setShares(links.map(({ split_number, amount, token: shareToken }) => ({ split_number, amount, token: shareToken })));
+        pendingSplit.current = null;
+        setShares(
+          links.map(({ split_number, label, amount, token: shareToken }) => ({
+            split_number,
+            label,
+            amount,
+            token: shareToken
+          }))
+        );
         setViewingPayment(true);
       } else {
         await initiatePayment(created.order.id, payKey, method);
@@ -155,10 +217,11 @@ export function useOrderCheckout({
     quote,
     setCartOpen,
     splitCount,
-    t
+    splitMode,
+    t,
+    unitAssignments
   ]);
 
-  // A fresh attempt: a new QR after expiry, or another method; the server cancels the open one.
   const newAttempt = useCallback(
     async (via: PayMethod, viaBank: BankCode = bank) => {
       if (!order) return;
@@ -186,13 +249,20 @@ export function useOrderCheckout({
     }
     setPlacing(true);
     try {
-      if (pendingSplitCount.current !== null) {
+      if (pendingSplit.current !== null) {
         const { links } = await apiFetch<{ links: SplitShareLink[] }>(
           `/api/v1/public/guest/orders/${encodeURIComponent(order.id)}/splits`,
-          { method: "POST", body: { strategy: "equal", split_count: pendingSplitCount.current } }
+          { method: "POST", body: pendingSplit.current }
         );
-        pendingSplitCount.current = null;
-        setShares(links.map(({ split_number, amount, token: shareToken }) => ({ split_number, amount, token: shareToken })));
+        pendingSplit.current = null;
+        setShares(
+          links.map(({ split_number, label, amount, token: shareToken }) => ({
+            split_number,
+            label,
+            amount,
+            token: shareToken
+          }))
+        );
         setViewingPayment(true);
       } else {
         await initiatePayment(order.id, order.payKey, method);
@@ -209,10 +279,11 @@ export function useOrderCheckout({
     setOrder(null);
     setPayment(null);
     setShares(null);
+    setSplitMode("full");
     setSplitCount(null);
     setViewingPayment(false);
     setCheckoutError(null);
-  }, [dispatch, setSplitCount]);
+  }, [dispatch, setSplitCount, setSplitMode]);
 
   return {
     placing,

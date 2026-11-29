@@ -113,3 +113,111 @@ export function toOrderItems(lines: CartLine[]) {
       : {})
   }));
 }
+
+/** Deterministic unit key `<lineKey>::<unitIdx>` for per-item split assignments. */
+export function splitUnitKey(lineKey: string, unitIdx: number): string {
+  return `${lineKey}::${unitIdx}`;
+}
+
+export interface SplitOrderItemRef {
+  id: string;
+  quantity: number;
+  parent_order_item_id?: string | null;
+}
+
+/**
+ * Aggregates per-unit person assignments into server `CloseTabInput.splits` payload,
+ * preserving the invariant that `sum(quantity)` across splits equals each `orderItem.quantity`,
+ * including when bundle lines expand into child or per-slot `order_items`.
+ */
+export function buildByItemSplits(
+  lines: CartLine[],
+  orderItems: SplitOrderItemRef[],
+  peopleCount: number,
+  unitAssignments: Record<string, number>,
+  personLabelTemplate: string
+): { label: string; items: { order_item_id: string; quantity: number }[] }[] {
+  if (lines.length === 0 || orderItems.length === 0 || peopleCount < 2) return [];
+
+  const buckets = Array.from({ length: peopleCount }, (_, pIdx) => ({
+    label: personLabelTemplate.replace("{n}", String(pIdx + 1)),
+    counts: new Map<string, number>()
+  }));
+
+  const addCount = (person: number, itemId: string, qty: number) => {
+    if (qty <= 0) return;
+    const prev = buckets[person].counts.get(itemId) ?? 0;
+    buckets[person].counts.set(itemId, prev + qty);
+  };
+
+  // Resolve mapping from each CartLine index -> list of server orderItems belonging to that line.
+  const lineGroups: SplitOrderItemRef[][] = [];
+  const hasExplicitParents = orderItems.some((oi) => Boolean(oi.parent_order_item_id));
+  if (hasExplicitParents) {
+    const roots = orderItems.filter((oi) => !oi.parent_order_item_id);
+    if (roots.length !== lines.length) return [];
+    for (const root of roots) {
+      const children = orderItems.filter((oi) => oi.parent_order_item_id === root.id);
+      lineGroups.push([root, ...children]);
+    }
+  } else if (orderItems.length === lines.length) {
+    for (const oi of orderItems) {
+      lineGroups.push([oi]);
+    }
+  } else {
+    const expectedSlotTotal = lines.reduce((sum, l) => sum + (l.bundleItems?.length ? l.bundleItems.length : 1), 0);
+    const expectedWithParentTotal = lines.reduce((sum, l) => sum + (l.bundleItems?.length ? 1 + l.bundleItems.length : 1), 0);
+    if (orderItems.length !== expectedSlotTotal && orderItems.length !== expectedWithParentTotal) {
+      return [];
+    }
+    const includeParent = orderItems.length === expectedWithParentTotal;
+    let cursor = 0;
+    for (const line of lines) {
+      const span = line.bundleItems?.length ? (includeParent ? 1 + line.bundleItems.length : line.bundleItems.length) : 1;
+      lineGroups.push(orderItems.slice(cursor, cursor + span));
+      cursor += span;
+    }
+  }
+
+  let globalIdx = 0;
+  lines.forEach((line, lineIdx) => {
+    const group = lineGroups[lineIdx];
+    if (!group || group.length === 0 || line.quantity <= 0) return;
+    const unitPeople: number[] = [];
+    for (let u = 0; u < line.quantity; u++) {
+      const key = splitUnitKey(line.key, u);
+      const raw = unitAssignments[key];
+      const person = raw !== undefined && raw >= 0 && raw < peopleCount ? raw : globalIdx % peopleCount;
+      unitPeople.push(person);
+      globalIdx++;
+    }
+    for (const oi of group) {
+      if (oi.quantity === line.quantity) {
+        for (const person of unitPeople) {
+          addCount(person, oi.id, 1);
+        }
+      } else if (oi.quantity > 0 && oi.quantity % line.quantity === 0) {
+        const perUnit = oi.quantity / line.quantity;
+        for (const person of unitPeople) {
+          addCount(person, oi.id, perUnit);
+        }
+      } else {
+        // Fallback exact distribution across assigned units so sum(quantity) === oi.quantity.
+        const base = Math.floor(oi.quantity / line.quantity);
+        let rem = oi.quantity - base * line.quantity;
+        for (const person of unitPeople) {
+          const extra = rem > 0 ? 1 : 0;
+          if (rem > 0) rem--;
+          addCount(person, oi.id, base + extra);
+        }
+      }
+    }
+  });
+
+  return buckets
+    .map((b) => ({
+      label: b.label,
+      items: Array.from(b.counts.entries()).map(([order_item_id, quantity]) => ({ order_item_id, quantity }))
+    }))
+    .filter((b) => b.items.length > 0);
+}

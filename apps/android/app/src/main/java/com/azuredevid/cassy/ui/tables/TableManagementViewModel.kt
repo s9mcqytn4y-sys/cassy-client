@@ -47,6 +47,8 @@ sealed interface TableMessage {
 data class TableManagementUiState(
     val tables: List<TableEntry> = emptyList(),
     val selectedTableId: String? = null,
+    val selectedSection: String = "ALL",
+    val showArchived: Boolean = false,
     val canManageTables: Boolean = false,
     val canManageQr: Boolean = false,
     val isLoading: Boolean = true,
@@ -55,12 +57,23 @@ data class TableManagementUiState(
     val isExporting: Boolean = false,
     val loadError: TableMessage? = null
 ) {
+    val sections: List<String>
+        get() = tables.mapNotNull { it.section.trim().takeIf(String::isNotBlank) }.distinct().sorted()
+
+    val displayedTables: List<TableEntry>
+        get() = tables.filter { table ->
+            val archivedOk = showArchived || !table.isArchived
+            val sectionOk = selectedSection == "ALL" || table.section.equals(selectedSection, ignoreCase = true)
+            archivedOk && sectionOk
+        }
+
     val selectedTable: TableEntry?
-        get() = tables.firstOrNull { it.id == selectedTableId }
+        get() = displayedTables.firstOrNull { it.id == selectedTableId }
+            ?: tables.firstOrNull { it.id == selectedTableId }
 
     /** Guest URL of the selected table for the on-screen preview; null when the QR is hidden or unusable. */
     val selectedQrUrl: String?
-        get() = selectedTable?.takeIf { canManageQr }?.qrUrl
+        get() = selectedTable?.takeIf { canManageQr && !it.isArchived }?.qrUrl
 
     /** True while any network or printer action runs; actions stay disabled to avoid double submits. */
     val isBusy: Boolean
@@ -118,12 +131,22 @@ class TableManagementViewModel(
         viewModelScope.launch {
             source.events.collect { event ->
                 if (event.type in REALTIME_REFRESH_EVENTS ||
+                    event.type.startsWith("table.", ignoreCase = true) ||
                     event.type.startsWith("table_session.", ignoreCase = true)
                 ) {
                     refresh()
                 }
             }
         }
+    }
+
+    fun selectSection(section: String) {
+        _uiState.update { it.copy(selectedSection = section) }
+    }
+
+    fun setShowArchived(show: Boolean) {
+        _uiState.update { it.copy(showArchived = show) }
+        refresh()
     }
 
     /** Reloads the board; clears the selection when the selected table is gone (archived elsewhere). */
@@ -150,7 +173,8 @@ class TableManagementViewModel(
                     canManageQr = PERMISSION_TABLE_QR_MANAGE in session.permissions
                 )
             }
-            repository.listTables().fold(
+            val includeArchived = _uiState.value.showArchived
+            repository.listTables(includeArchived = includeArchived).fold(
                 onSuccess = { tables -> applyTables(tables) },
                 onFailure = { err ->
                     _uiState.update { it.copy(isLoading = false, loadError = err.toTableMessage(R.string.tables_error_load)) }
@@ -217,6 +241,91 @@ class TableManagementViewModel(
                     emit(err.toTableMessage(R.string.tables_error_archive), CassyToastTone.ERROR)
                 }
             )
+        }
+    }
+
+    /** Restores an archived table back into active floor inventory (`POST /api/v1/pos/tables/{id}/unarchive`). */
+    fun unarchiveTable(id: String) {
+        if (!_uiState.value.canManageTables || _uiState.value.isBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true) }
+            repository.unarchiveTable(id).fold(
+                onSuccess = { restored ->
+                    _uiState.update { state ->
+                        val updated = (state.tables.filterNot { it.id == id } + restored).sortedBy { it.tableNumber.lowercase() }
+                        state.copy(isSubmitting = false, tables = updated, selectedTableId = restored.id)
+                    }
+                    emit(TableMessage.Res(R.string.tables_msg_unarchived, restored.displayName), CassyToastTone.SUCCESS)
+                },
+                onFailure = { err ->
+                    _uiState.update { it.copy(isSubmitting = false) }
+                    emit(err.toTableMessage(R.string.tables_error_save), CassyToastTone.ERROR)
+                }
+            )
+        }
+    }
+
+    /** Prints QR posters for all active non-archived tables sequentially to the cashier printer. */
+    fun printAllPosters(copy: TableQrPosterCopy) {
+        if (_uiState.value.isBusy || !_uiState.value.canManageQr) return
+        val targets = _uiState.value.displayedTables.filter { !it.isArchived && it.isActive && !it.qrUrl.isNullOrBlank() }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val endpoint = printerSettings.getConfig().cashierEndpoint()
+            if (endpoint == null) {
+                emit(TableMessage.Res(R.string.tables_error_no_printer), CassyToastTone.WARNING)
+                return@launch
+            }
+            _uiState.update { it.copy(isPrinting = true) }
+            var failed = false
+            for (table in targets) {
+                val url = table.qrUrl ?: continue
+                val res = runCatching { posterBuilder.build(storeName(), table.displayName, table.section, url, copy) }
+                    .fold(onSuccess = { unifiedPrinter.printRawBytes(endpoint, it) }, onFailure = { Result.failure(it) })
+                if (res.isFailure) {
+                    failed = true
+                    break
+                }
+            }
+            _uiState.update { it.copy(isPrinting = false) }
+            if (!failed) {
+                emit(TableMessage.Res(R.string.tables_msg_bulk_printed, targets.size.toString()), CassyToastTone.SUCCESS)
+            } else {
+                emit(TableMessage.Res(R.string.tables_error_print), CassyToastTone.ERROR)
+            }
+        }
+    }
+
+    /** Exports a multi-page A6 tent-card PDF containing all active displayed tables with valid QR URLs. */
+    fun exportAllTentCards(heading: String, scanHint: String, openOutput: () -> OutputStream?) {
+        if (_uiState.value.isBusy || !_uiState.value.canManageQr) return
+        val cards = _uiState.value.displayedTables
+            .filter { !it.isArchived && it.isActive && !it.qrUrl.isNullOrBlank() }
+            .map { table ->
+                TentCardContent(
+                    storeName = storeName(),
+                    heading = heading,
+                    tableName = table.displayName,
+                    section = table.section,
+                    scanHint = scanHint,
+                    qrUrl = table.qrUrl.orEmpty()
+                )
+            }
+        if (cards.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            val written = withContext(ioDispatcher) {
+                runCatching {
+                    val stream = requireNotNull(openOutput()) { "No output stream" }
+                    stream.use { tentCardRenderer.render(cards, it) }
+                }
+            }
+            _uiState.update { it.copy(isExporting = false) }
+            if (written.isSuccess) {
+                emit(TableMessage.Res(R.string.tables_msg_bulk_pdf_saved, cards.size.toString()), CassyToastTone.SUCCESS)
+            } else {
+                emit(TableMessage.Res(R.string.tables_error_pdf), CassyToastTone.ERROR)
+            }
         }
     }
 

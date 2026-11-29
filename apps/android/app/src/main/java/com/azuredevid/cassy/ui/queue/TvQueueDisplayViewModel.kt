@@ -33,13 +33,22 @@ data class TvQueueDisplayUiState(
  */
 class TvQueueDisplayViewModel(
     private val repository: PublicQueueRepository,
-    private val pollIntervalMs: Long = 5_000L
+    private val pollIntervalMs: Long = 5_000L,
+    private val serverSettings: com.azuredevid.cassy.data.repository.ServerSettingsRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TvQueueDisplayUiState())
     val uiState: StateFlow<TvQueueDisplayUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
+
+    init {
+        val savedToken = serverSettings?.getTvDisplayToken()?.trim().orEmpty()
+        if (savedToken.isNotEmpty()) {
+            _uiState.update { it.copy(displayToken = savedToken) }
+            startPolling(savedToken)
+        }
+    }
 
     fun setTokenInput(token: String) {
         _uiState.update { it.copy(displayToken = token.trim(), error = null) }
@@ -48,12 +57,14 @@ class TvQueueDisplayViewModel(
     fun pairAndStart() {
         val token = _uiState.value.displayToken.trim()
         if (token.isEmpty()) return
+        serverSettings?.setTvDisplayToken(token)
         startPolling(token)
     }
 
     fun disconnect() {
         pollJob?.cancel()
         pollJob = null
+        serverSettings?.setTvDisplayToken(null)
         _uiState.value = TvQueueDisplayUiState()
     }
 
@@ -79,7 +90,7 @@ class TvQueueDisplayViewModel(
         repository.fetchQueue(token)
             .onSuccess { snap ->
                 val preparing = snap.orders
-                    .filter { it.status == "confirmed" || it.status == "preparing" }
+                    .filter { it.status == "queued" || it.status == "preparing" }
                     .map { it.queueNumber }
                 val ready = snap.orders
                     .filter { it.status == "ready" }

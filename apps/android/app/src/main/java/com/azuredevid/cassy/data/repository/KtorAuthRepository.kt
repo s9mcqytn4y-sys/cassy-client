@@ -4,6 +4,7 @@ import com.azuredevid.cassy.core.coroutines.runCatchingCancellable
 import com.azuredevid.cassy.core.security.SessionManager
 import com.azuredevid.cassy.data.network.HttpErrorMapper
 import com.azuredevid.cassy.data.network.StaffIdentityDto
+import com.azuredevid.cassy.domain.model.LocalPinVerifier
 import com.azuredevid.cassy.domain.model.OfflinePinVerifier
 import com.azuredevid.cassy.domain.model.StaffIdentity
 import com.azuredevid.cassy.domain.repository.AuthLoginResult
@@ -111,7 +112,9 @@ class KtorAuthRepository(
     private val httpClient: HttpClient,
     private val serverSettings: ServerSettingsRepository,
     private val sessionManager: SessionManager,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val realtimeClient: com.azuredevid.cassy.data.network.CassyRealtimeClient? = null,
+    private val catalogCacheDao: com.azuredevid.cassy.data.local.CatalogCacheDao? = null
 ) : AuthRepository {
 
     override suspend fun login(
@@ -122,6 +125,7 @@ class KtorAuthRepository(
         deviceCredential: String?
     ): Result<AuthLoginResult> = withContext(ioDispatcher) {
         try {
+            val previousStoreSlug = sessionManager.getStoreSlug()
             val baseUrl = serverSettings.getBaseUrl()
             val effectiveDeviceCred = deviceCredential?.trim().orEmpty()
                 .ifBlank { sessionManager.getDeviceCredential().orEmpty() }
@@ -147,7 +151,16 @@ class KtorAuthRepository(
 
             val dto = response.body<StaffSessionResponseDto>()
             val staff = dto.staff.toDomain()
-            val offlineVerifier = dto.offlinePinVerifier?.toDomain()
+            val offlineVerifier = LocalPinVerifier.create(pin.trim())
+            if (!previousStoreSlug.isNullOrBlank() &&
+                !previousStoreSlug.equals(staff.storeSlug, ignoreCase = true)
+            ) {
+                runCatchingCancellable {
+                    catalogCacheDao?.clearCategories(previousStoreSlug)
+                    catalogCacheDao?.clearProducts(previousStoreSlug)
+                }
+                realtimeClient?.resetSequence()
+            }
 
             sessionManager.saveLoginSession(
                 accessToken = dto.accessToken,
@@ -239,9 +252,13 @@ class KtorAuthRepository(
                     header("X-CSRF-Protection", "1")
                 }
             }
+            realtimeClient?.stop()
+            runCatchingCancellable { catalogCacheDao?.clearAll() }
             sessionManager.clearSession(preserveDeviceBinding = true)
             Result.success(Unit)
         } catch (t: Throwable) {
+            realtimeClient?.stop()
+            runCatchingCancellable { catalogCacheDao?.clearAll() }
             sessionManager.clearSession(preserveDeviceBinding = true)
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal keluar dari sesi."))
         }
@@ -257,6 +274,10 @@ class KtorAuthRepository(
             if (!response.status.isSuccess()) {
                 return@withContext Result.failure(HttpErrorMapper.toDomainException(response, "Gagal mengubah PIN staf."))
             }
+            sessionManager.updateOfflinePinVerifier(
+                verifier = LocalPinVerifier.create(newPin.trim()),
+                pinChangeRequired = false
+            )
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal mengubah PIN staf."))

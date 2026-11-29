@@ -320,4 +320,78 @@ class ServerConfigViewModelTest {
         advanceUntilIdle()
         assertEquals(2, callCount)
     }
+
+    @Test
+    fun save_blocksEndpointSwitchWhenPendingOfflineOrdersExist_andClearsSessionWhenAllowed() = runTest(testDispatcher) {
+        val repo = FakeServerSettingsRepository("https://api.abbdullaziz.online")
+        var pendingOrders = 3
+        var environmentResetCalls = 0
+        val vm = ServerConfigViewModel(
+            serverSettings = repo,
+            enforceHttpsOnly = true,
+            pendingOfflineOrdersCount = { pendingOrders },
+            onEnvironmentChanged = { environmentResetCalls++ }
+        )
+        advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.pendingOfflineCount)
+
+        // Attempt switching to Local Store LAN TLS while 3 offline orders are still queued
+        vm.onUrlChanged("https://pos-lokal.cassy.local")
+        assertFalse(vm.save())
+        assertTrue(vm.uiState.value.isPendingOfflineBlocked)
+        assertEquals(ServerConfigViewModel.ERR_PENDING_OFFLINE_ORDERS, vm.uiState.value.urlError)
+        assertEquals("https://api.abbdullaziz.online", repo.getBaseUrl())
+        assertEquals(0, environmentResetCalls)
+
+        // Once offline queue is drained (0 pending), switching endpoint succeeds and wipes session/cache
+        pendingOrders = 0
+        vm.refreshPendingOfflineCount()
+        advanceUntilIdle()
+        assertEquals(0, vm.uiState.value.pendingOfflineCount)
+
+        assertTrue(vm.save())
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isPendingOfflineBlocked)
+        assertEquals("https://pos-lokal.cassy.local", repo.getBaseUrl())
+        assertEquals(1, environmentResetCalls)
+    }
+
+    @Test
+    fun adminPinUnlock_gatesAdvancedModeInProd_andBlocksWhenNoOwnerSession() = runTest(testDispatcher) {
+        val repo = FakeServerSettingsRepository("https://api.abbdullaziz.online")
+        var hasAdminSession = false
+        val verifier = com.azuredevid.cassy.domain.model.LocalPinVerifier.create("884422")
+        val vm = ServerConfigViewModel(
+            serverSettings = repo,
+            enforceHttpsOnly = true,
+            canUnlockWithPin = { hasAdminSession },
+            verifyAdminPin = { pin ->
+                hasAdminSession && com.azuredevid.cassy.domain.model.LocalPinVerifier.verify(pin, verifier.verifier)
+            }
+        )
+        assertFalse(vm.uiState.value.isAdvancedUnlocked)
+
+        // Unpaired / non-admin session cannot unlock even with valid PIN
+        vm.requestUnlockAdvanced()
+        assertTrue(vm.uiState.value.showAdminPinDialog)
+        assertFalse(vm.uiState.value.canUnlockWithPin)
+        assertEquals(ServerConfigViewModel.ERR_ADMIN_ROLE_REQUIRED, vm.uiState.value.adminPinError)
+        vm.onAdminPinChanged("884422")
+        assertFalse(vm.submitAdminPin())
+        assertFalse(vm.uiState.value.isAdvancedUnlocked)
+
+        // Active Owner/Manager session rejects wrong PIN and unlocks only on matching LocalPinVerifier
+        hasAdminSession = true
+        vm.requestUnlockAdvanced()
+        assertTrue(vm.uiState.value.canUnlockWithPin)
+        vm.onAdminPinChanged("123456")
+        assertFalse(vm.submitAdminPin())
+        assertEquals(ServerConfigViewModel.ERR_ADMIN_PIN_INVALID, vm.uiState.value.adminPinError)
+        assertFalse(vm.uiState.value.isAdvancedUnlocked)
+
+        vm.onAdminPinChanged("884422")
+        assertTrue(vm.submitAdminPin())
+        assertTrue(vm.uiState.value.isAdvancedUnlocked)
+        assertFalse(vm.uiState.value.showAdminPinDialog)
+    }
 }

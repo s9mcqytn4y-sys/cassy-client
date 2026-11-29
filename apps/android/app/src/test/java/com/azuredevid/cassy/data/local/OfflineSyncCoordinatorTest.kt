@@ -29,8 +29,26 @@ class OfflineSyncCoordinatorTest {
         override suspend fun getPendingOrders(): List<OfflinePendingOrderEntity> =
             items.values.filter { it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
 
+        override suspend fun getPendingOrdersForStore(storeSlug: String): List<OfflinePendingOrderEntity> =
+            items.values.filter { it.storeSlug == storeSlug && it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
+
         override fun observePendingCount(): Flow<Int> = countFlow.map {
             items.values.count { it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
+        }
+
+        override fun observePendingCountForStore(storeSlug: String): Flow<Int> = countFlow.map {
+            items.values.count { it.storeSlug == storeSlug && it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
+        }
+
+        override suspend fun countPending(): Int =
+            items.values.count { it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
+
+        override suspend fun countPendingForStore(storeSlug: String): Int =
+            items.values.count { it.storeSlug == storeSlug && it.syncStatus == OfflinePendingOrderEntity.STATUS_PENDING }
+
+        override suspend fun deleteByStore(storeSlug: String) {
+            items.entries.removeIf { it.value.storeSlug == storeSlug }
+            countFlow.value = items.size
         }
 
         override suspend fun upsert(order: OfflinePendingOrderEntity) {

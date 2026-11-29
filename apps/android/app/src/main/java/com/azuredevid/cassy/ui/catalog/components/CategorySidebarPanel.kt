@@ -36,12 +36,14 @@ import com.azuredevid.cassy.ui.designsystem.CassyDimens
 @Composable
 fun CategorySidebarPanel(
     categories: List<CatalogCategory>,
+    productCountByCategory: Map<String, Int> = emptyMap(),
+    totalProductCount: Int = 0,
     selectedCategoryId: String,
     canManageCatalog: Boolean,
     onSelectCategory: (String) -> Unit,
     onAddCategory: () -> Unit,
     onEditCategory: (CatalogCategory) -> Unit,
-    onDeleteCategory: (String) -> Unit,
+    onDeleteCategory: (CatalogCategory) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -82,6 +84,7 @@ fun CategorySidebarPanel(
             item(key = "all") {
                 CategoryFilterItem(
                     name = stringResource(R.string.category_all),
+                    itemCount = totalProductCount,
                     selected = selectedCategoryId == "all",
                     canManage = false,
                     onSelect = { onSelectCategory("all") },
@@ -92,11 +95,12 @@ fun CategorySidebarPanel(
             items(categories, key = { it.id }) { category ->
                 CategoryFilterItem(
                     name = category.name,
+                    itemCount = productCountByCategory[category.id] ?: 0,
                     selected = selectedCategoryId == category.id,
                     canManage = canManageCatalog,
                     onSelect = { onSelectCategory(category.id) },
                     onEdit = { onEditCategory(category) },
-                    onDelete = { onDeleteCategory(category.id) }
+                    onDelete = { onDeleteCategory(category) }
                 )
             }
         }
@@ -106,12 +110,14 @@ fun CategorySidebarPanel(
 @Composable
 private fun CategoryFilterItem(
     name: String,
+    itemCount: Int,
     selected: Boolean,
     canManage: Boolean,
     onSelect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val showActions = selected && canManage
     Surface(
         shape = RoundedCornerShape(CassyDimens.RadiusButton),
         color = if (selected) {
@@ -131,7 +137,12 @@ private fun CategoryFilterItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = CassyDimens.SpaceMd, vertical = CassyDimens.SpaceXs),
+                .padding(
+                    start = CassyDimens.SpaceMd,
+                    end = if (showActions) CassyDimens.SpaceXs else CassyDimens.SpaceMd,
+                    top = CassyDimens.SpaceXs,
+                    bottom = CassyDimens.SpaceXs
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -148,7 +159,7 @@ private fun CategoryFilterItem(
                 },
                 modifier = Modifier.weight(1f)
             )
-            if (canManage) {
+            if (showActions) {
                 Row {
                     IconButton(
                         onClick = onEdit,
@@ -171,10 +182,17 @@ private fun CategoryFilterItem(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
-                            contentDescription = stringResource(R.string.catalog_btn_archive)
+                            contentDescription = stringResource(R.string.catalog_delete_category_cd, name)
                         )
                     }
                 }
+            } else {
+                Text(
+                    text = itemCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = CassyDimens.SpaceSm)
+                )
             }
         }
     }

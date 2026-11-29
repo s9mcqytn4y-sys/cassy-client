@@ -78,7 +78,7 @@ export function ProductCard({ product, canOrder, onOpen, onQuickAdd, eager = fal
           </span>
         )}
         {product.badge_label && !item.soldOut ? (
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-brand-ink shadow-sm">
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-brand-fg shadow-sm">
             {product.badge_label}
           </span>
         ) : null}
@@ -88,7 +88,7 @@ export function ProductCard({ product, canOrder, onOpen, onQuickAdd, eager = fal
         {product.description ? <p className="line-clamp-2 text-xs leading-relaxed text-subink">{product.description}</p> : null}
         <Meta {...item} soldOutReason={product.sold_out_reason} />
         <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-          <p className="text-base font-bold tabular-nums text-ink">{item.variant ? formatIdr(item.variant.price) : ""}</p>
+          <p className="whitespace-nowrap text-base font-bold tabular-nums text-ink">{item.variant ? formatIdr(item.variant.price) : ""}</p>
           {item.showAdd ? <AddButton product={product} needsChoice={item.needsChoice} onOpen={onOpen} onQuickAdd={onQuickAdd} /> : null}
         </div>
       </div>
@@ -106,14 +106,14 @@ export function ProductRow({ product, canOrder, onOpen, onQuickAdd }: ItemProps)
         <span className="flex flex-wrap items-center gap-1.5 text-[0.9375rem] font-semibold leading-snug">
           <span>{product.name}</span>
           {product.badge_label && !item.soldOut ? (
-            <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-ink">
+            <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-fg">
               {product.badge_label}
             </span>
           ) : null}
         </span>
         {product.description ? <span className="mt-0.5 line-clamp-2 block text-sm text-subink">{product.description}</span> : null}
         <span className="mt-1 flex items-center gap-2">
-          <span className="text-base font-bold tabular-nums">{item.variant ? formatIdr(item.variant.price) : ""}</span>
+          <span className="whitespace-nowrap text-base font-bold tabular-nums">{item.variant ? formatIdr(item.variant.price) : ""}</span>
           <Meta {...item} soldOutReason={product.sold_out_reason} />
         </span>
       </button>

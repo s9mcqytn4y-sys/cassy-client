@@ -24,6 +24,9 @@ object ImageCompressor {
             ?: return inputBytes
 
         val scaledBitmap = scaleBitmap(originalBitmap, maxDimension)
+        if (scaledBitmap !== originalBitmap) {
+            originalBitmap.recycle()
+        }
 
         val outputStream = ByteArrayOutputStream()
         val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

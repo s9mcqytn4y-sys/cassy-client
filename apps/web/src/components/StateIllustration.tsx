@@ -6,20 +6,22 @@ export type StateIllustrationKind =
   | "maintenance"
   | "paymentFailed"
   | "sessionExpired"
+  | "refund"
   | "empty"
   | "error";
 
 const ILLUSTRATION_PATHS: Record<StateIllustrationKind, string> = {
-  notFound: "/brand/illustrations/state-404.svg",
-  offline: "/brand/illustrations/state-offline.svg",
-  maintenance: "/brand/illustrations/state-maintenance.svg",
-  paymentFailed: "/brand/illustrations/state-payment-failed.svg",
-  sessionExpired: "/brand/illustrations/state-session-expired.svg",
-  empty: "/brand/illustrations/state-empty-menu.svg",
-  error: "/brand/illustrations/state-payment-failed.svg"
+  notFound: "/brand/states/state-404.svg",
+  offline: "/brand/states/state-offline.svg",
+  maintenance: "/brand/states/state-503.svg",
+  paymentFailed: "/brand/states/state-503.svg",
+  sessionExpired: "/brand/states/state-expired.svg",
+  refund: "/brand/states/state-refund.svg",
+  empty: "/brand/states/state-empty-cart.svg",
+  error: "/brand/states/state-503.svg"
 };
 
-/** Brand SVG illustration for empty, offline, maintenance, expired, or failure states. */
+/** Transparent-background editorial SVG illustration for empty, offline, 503, 404, expired, or refund states. */
 export function StateIllustration({
   kind,
   width = 144,

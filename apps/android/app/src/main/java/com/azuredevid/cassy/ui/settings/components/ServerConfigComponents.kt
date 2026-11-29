@@ -44,7 +44,11 @@ import com.azuredevid.cassy.ui.designsystem.CassyDimens
 import com.azuredevid.cassy.ui.designsystem.CassySecondaryButton
 import com.azuredevid.cassy.ui.designsystem.CassySectionHeader
 import com.azuredevid.cassy.ui.settings.ServerConfigUiState
+import com.azuredevid.cassy.ui.theme.BrandPanelBorderDark
+import com.azuredevid.cassy.ui.theme.BrandPanelTextMuted
 import com.azuredevid.cassy.ui.theme.CassyPandan
+import com.azuredevid.cassy.ui.theme.CassyPutihTulang
+import com.azuredevid.cassy.ui.theme.statusOkBg
 
 @Composable
 fun EnvironmentSecurityBadge(
@@ -60,8 +64,8 @@ fun EnvironmentSecurityBadge(
     Surface(
         modifier = modifier.padding(end = CassyDimens.SpaceMd),
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xFFE6F0EC),
-        border = BorderStroke(1.dp, Color(0xFFB7DEC8))
+        color = statusOkBg(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = CassyDimens.SpaceMd, vertical = 6.dp),
@@ -93,7 +97,7 @@ fun ColumnScope.ServerConfigInfoPane(
     CassyCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = CassyPandan,
-        borderColor = Color(0xFF16443B)
+        borderColor = BrandPanelBorderDark
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -103,7 +107,7 @@ fun ColumnScope.ServerConfigInfoPane(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFF7F5F0)),
+                    .background(CassyPutihTulang),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -117,12 +121,12 @@ fun ColumnScope.ServerConfigInfoPane(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF7F5F0)
+                    color = CassyPutihTulang
                 )
                 Text(
                     text = stringResource(R.string.pairing_brand_tagline),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFD5E6E1)
+                    color = BrandPanelTextMuted
                 )
             }
         }
@@ -130,7 +134,7 @@ fun ColumnScope.ServerConfigInfoPane(
         Text(
             text = stringResource(R.string.server_config_subtitle),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFFF7F5F0)
+            color = CassyPutihTulang
         )
         if (!isSplitPane) {
             Spacer(Modifier.height(CassyDimens.SpaceMd))
@@ -158,8 +162,8 @@ fun ColumnScope.ServerConfigInfoPane(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            containerColor = Color(0xFFECE9DF),
-            borderColor = Color(0xFFD8D3C5)
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            borderColor = MaterialTheme.colorScheme.outline
         ) {
             Column(
                 modifier = Modifier
@@ -223,7 +227,7 @@ private fun GuideFeatureRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xFF17211E),
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(20.dp)
@@ -233,7 +237,7 @@ private fun GuideFeatureRow(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF17211E)
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = description,

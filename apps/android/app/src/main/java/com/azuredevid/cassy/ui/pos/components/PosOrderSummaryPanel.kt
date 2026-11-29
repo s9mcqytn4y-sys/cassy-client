@@ -2,6 +2,7 @@ package com.azuredevid.cassy.ui.pos.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,10 +34,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.azuredevid.cassy.R
 import com.azuredevid.cassy.data.model.OrderQuote
+import com.azuredevid.cassy.domain.repository.PosSalesChannel
 import com.azuredevid.cassy.domain.repository.PosTable
 import com.azuredevid.cassy.ui.designsystem.CassyDimens
 import com.azuredevid.cassy.ui.designsystem.CassyErrorBanner
 import com.azuredevid.cassy.ui.designsystem.CassyTextActionButton
+import com.azuredevid.cassy.ui.designsystem.CassyTextField
 import com.azuredevid.cassy.ui.designsystem.CassyToastTone
 import com.azuredevid.cassy.ui.pos.CartItem
 import com.azuredevid.cassy.ui.theme.statusErrBg
@@ -81,10 +86,26 @@ fun PosOrderSummaryPanel(
     splitBillEnabled: Boolean = true,
     canReopenClosedTab: Boolean = false,
     hasLastSettledOrder: Boolean = false,
+    lastSettledNeedsServe: Boolean = false,
     onReopenClosedTab: () -> Unit = {},
-    onOpenDigitalReceipt: () -> Unit = {}
+    onParkTab: () -> Unit = {},
+    onServeLastOrder: () -> Unit = {},
+    onOpenDigitalReceipt: () -> Unit = {},
+    onOpenRefundOrder: () -> Unit = {},
+    onCloseTableSession: ((String) -> Unit)? = null,
+    onMoveTableSession: ((String, String) -> Unit)? = null,
+    onMergeTableSession: ((String, String) -> Unit)? = null,
+    onSplitTableSession: ((String, String) -> Unit)? = null,
+    onExtendTableSession: ((String, Int) -> Unit)? = null,
+    salesChannels: List<PosSalesChannel> = emptyList(),
+    selectedSalesChannelId: String? = null,
+    externalOrderRef: String = "",
+    onSelectSalesChannel: (String?) -> Unit = {},
+    onExternalOrderRefChanged: (String) -> Unit = {},
+    onSubmitPlatformPayment: () -> Unit = {}
 ) {
     var showTableDialog by remember { mutableStateOf(false) }
+    val activeChannel = salesChannels.firstOrNull { it.id == selectedSalesChannelId }
 
     Surface(
         modifier = modifier
@@ -168,7 +189,7 @@ fun PosOrderSummaryPanel(
                     ),
                     modifier = Modifier
                         .defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
-                        .clickable(enabled = !isCartLocked) { onToggleOrderType() }
+                        .clickable(enabled = !isCartLocked && activeChannel == null) { onToggleOrderType() }
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -178,8 +199,8 @@ fun PosOrderSummaryPanel(
                         )
                     ) {
                         Text(
-                            text = typeText,
-                            color = if (orderType == "DINE-IN") {
+                            text = activeChannel?.name ?: typeText,
+                            color = if (orderType == "DINE-IN" && activeChannel == null) {
                                 statusWarnFg()
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -188,6 +209,42 @@ fun PosOrderSummaryPanel(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+            }
+
+            if (salesChannels.isNotEmpty() && selectedTableId == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
+                ) {
+                    FilterChip(
+                        selected = selectedSalesChannelId == null,
+                        onClick = { onSelectSalesChannel(null) },
+                        enabled = !isCartLocked,
+                        label = { Text(stringResource(R.string.pos_channel_direct)) },
+                        modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
+                    )
+                    salesChannels.forEach { channel ->
+                        FilterChip(
+                            selected = selectedSalesChannelId == channel.id,
+                            onClick = { onSelectSalesChannel(channel.id) },
+                            enabled = !isCartLocked,
+                            label = { Text(channel.name) },
+                            modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
+                        )
+                    }
+                }
+                if (activeChannel != null) {
+                    CassyTextField(
+                        value = externalOrderRef,
+                        onValueChange = onExternalOrderRefChanged,
+                        label = stringResource(R.string.pos_channel_ref_label, activeChannel.name),
+                        placeholder = stringResource(R.string.pos_channel_ref_placeholder),
+                        enabled = !isCartLocked,
+                        supportingText = stringResource(R.string.pos_channel_ref_helper)
+                    )
                 }
             }
 
@@ -298,6 +355,7 @@ fun PosOrderSummaryPanel(
                     splitBillEnabled = splitBillEnabled,
                     canReopenClosedTab = canReopenClosedTab,
                     hasLastSettledOrder = hasLastSettledOrder,
+                    lastSettledNeedsServe = lastSettledNeedsServe,
                     onOpenDrawerKick = onOpenDrawerKick,
                     onSendToKitchen = onSendToKitchen,
                     onOpenCashModal = onOpenCashModal,
@@ -305,7 +363,13 @@ fun PosOrderSummaryPanel(
                     onOpenSplitBill = onOpenSplitBill,
                     onOpenOpenBills = onOpenOpenBills,
                     onReopenClosedTab = onReopenClosedTab,
-                    onOpenDigitalReceipt = onOpenDigitalReceipt
+                    onParkTab = onParkTab,
+                    onServeLastOrder = onServeLastOrder,
+                    onOpenDigitalReceipt = onOpenDigitalReceipt,
+                    onOpenRefundOrder = onOpenRefundOrder,
+                    selectedSalesChannelName = activeChannel?.name,
+                    isPlatformRefValid = externalOrderRef.isNotBlank(),
+                    onSubmitPlatformPayment = onSubmitPlatformPayment
                 )
             }
         }
@@ -320,7 +384,12 @@ fun PosOrderSummaryPanel(
             rupiahFormat = rupiahFormat,
             onTableNameChanged = onTableNameChanged,
             onTableSelected = onTableSelected,
-            onDismiss = { showTableDialog = false }
+            onDismiss = { showTableDialog = false },
+            onCloseSession = onCloseTableSession,
+            onMoveSession = onMoveTableSession,
+            onMergeSession = onMergeTableSession,
+            onSplitSession = onSplitTableSession,
+            onExtendSession = onExtendTableSession
         )
     }
 }

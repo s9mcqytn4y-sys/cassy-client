@@ -36,8 +36,11 @@ data class TableEntry(
     val status: TableStatus,
     val hasOpenSession: Boolean,
     val mergedIntoTableId: String?,
-    val unpaidOrders: Int
+    val unpaidOrders: Int,
+    val archivedAt: String? = null
 ) {
+    val isArchived: Boolean
+        get() = !archivedAt.isNullOrBlank()
     /** Display name for cards and printouts: the label when set, otherwise the table number. */
     val displayName: String
         get() = label.ifBlank { tableNumber }

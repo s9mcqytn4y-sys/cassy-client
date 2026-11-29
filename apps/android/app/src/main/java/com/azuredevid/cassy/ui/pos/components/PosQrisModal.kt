@@ -57,8 +57,11 @@ fun PosQrisModal(
     onCheckStatus: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val qrBitmap = remember(payment.qrString) {
-        QrBitmapGenerator.createQrBitmap(payment.qrString, width = 440, height = 440)
+    var qrBitmap by remember(payment.qrString) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(payment.qrString) {
+        qrBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            QrBitmapGenerator.createQrBitmap(payment.qrString, width = 440, height = 440)
+        }
     }
     val intFormat = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")) }
     val formattedAmount = stringResource(R.string.cash_chip_rp, intFormat.format(payment.amount))
@@ -118,9 +121,10 @@ fun PosQrisModal(
                 color = Color.White,
                 tonalElevation = 2.dp
             ) {
-                if (qrBitmap != null) {
+                val currentQrBitmap = qrBitmap
+                if (currentQrBitmap != null) {
                     Image(
-                        bitmap = qrBitmap.asImageBitmap(),
+                        bitmap = currentQrBitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.modal_qris_title),
                         modifier = Modifier
                             .size(220.dp)

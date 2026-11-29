@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,7 @@ fun ShiftStatusBanner(
     onXReportClick: () -> Unit = {},
     onCashMovementClick: () -> Unit,
     onCloseShiftClick: () -> Unit,
+    onAddShiftToCalendarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rupiahFormatter = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
@@ -111,6 +113,12 @@ fun ShiftStatusBanner(
                     }
                 }
                 val actionButtons: @Composable () -> Unit = {
+                    CassySecondaryButton(
+                        text = stringResource(R.string.shift_banner_calendar_btn),
+                        onClick = onAddShiftToCalendarClick,
+                        icon = Icons.Rounded.Event,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                     CassySecondaryButton(
                         text = stringResource(R.string.shift_banner_xreport_btn),
                         onClick = onXReportClick,

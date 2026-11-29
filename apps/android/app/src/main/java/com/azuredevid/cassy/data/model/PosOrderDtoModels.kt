@@ -16,7 +16,9 @@ data class CreateOrderItemInputDto(
     @SerialName("quantity")
     val quantity: Int,
     @SerialName("notes")
-    val notes: String? = null
+    val notes: String? = null,
+    @SerialName("variant_id")
+    val variantId: String? = null
 )
 
 @Serializable
@@ -33,6 +35,10 @@ data class CreateOrderRequestDto(
     val orderType: String,
     @SerialName("billing_mode")
     val billingMode: String = "pay_first",
+    @SerialName("sales_channel_id")
+    val salesChannelId: String? = null,
+    @SerialName("external_order_ref")
+    val externalOrderRef: String? = null,
     @SerialName("expected_total")
     val expectedTotal: Long? = null,
     @SerialName("expected_quote_fingerprint")
@@ -154,7 +160,9 @@ data class InitiatePaymentRequestDto(
     @SerialName("cash_tendered_amount")
     val cashTenderedAmount: Long? = null,
     @SerialName("drawer_id")
-    val drawerId: String? = null
+    val drawerId: String? = null,
+    @SerialName("reconciliation_ref")
+    val reconciliationRef: String? = null
 )
 
 @Serializable

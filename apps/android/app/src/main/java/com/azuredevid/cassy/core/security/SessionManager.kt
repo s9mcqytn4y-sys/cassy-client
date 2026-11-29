@@ -58,6 +58,7 @@ interface SessionManager {
     suspend fun saveCookies(cookies: List<StoredCookie>)
     suspend fun getCookies(): List<StoredCookie>
     suspend fun clearSession(preserveDeviceBinding: Boolean = true)
+    suspend fun updateOfflinePinVerifier(verifier: OfflinePinVerifier, pinChangeRequired: Boolean = false) {}
 }
 
 class EncryptedSessionSerializer(
@@ -209,6 +210,18 @@ class DataStoreSessionManager(
                 } else {
                     StoredSession()
                 }
+            }
+            _sessionFlow.value = updated.takeIf { it.isAuthenticated }
+        }
+    }
+
+    override suspend fun updateOfflinePinVerifier(verifier: OfflinePinVerifier, pinChangeRequired: Boolean) {
+        writeMutex.withLock {
+            val updated = dataStore.updateData { current ->
+                current.copy(
+                    offlinePinVerifier = verifier,
+                    pinChangeRequired = pinChangeRequired
+                )
             }
             _sessionFlow.value = updated.takeIf { it.isAuthenticated }
         }

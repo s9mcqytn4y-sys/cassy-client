@@ -8,7 +8,12 @@ import localFont from "next/font/local";
 import "./globals.css";
 
 // Self-hosted (OFL, see fonts/OFL.txt) so a build never depends on reaching Google Fonts.
-const font = localFont({ src: "./fonts/PlusJakartaSans-latin-wght.woff2", weight: "200 800", display: "swap" });
+const font = localFont({
+  src: "./fonts/PlusJakartaSans-latin-wght.woff2",
+  weight: "200 800",
+  display: "swap",
+  variable: "--font-jakarta"
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -42,11 +47,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" data-theme="light" suppressHydrationWarning>
-      <body
-        className={`${font.className} flex min-h-dvh flex-col bg-canvas text-ink antialiased`}
-        style={{ "--font-jakarta": font.style.fontFamily } as React.CSSProperties}
-      >
+    <html lang="id" data-theme="light" className={font.variable} suppressHydrationWarning>
+      <body className={`${font.className} flex min-h-dvh flex-col bg-canvas text-ink antialiased`}>
         <LocaleProvider>
           <SkipLink />
           <main id="main-content" className="flex-1">

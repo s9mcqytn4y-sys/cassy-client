@@ -140,6 +140,7 @@ export function QueueDisplay() {
         setError(t.queueOffline);
       }
     };
+    let lastSeq = 0;
     const reconnectLater = () => {
       if (!stopped) retry = setTimeout(() => void connect(), reconnectDelay(attempt++));
     };
@@ -148,17 +149,31 @@ export function QueueDisplay() {
         const { ticket } = await apiFetch<{ ticket: string }>("/api/v1/public/queue/ws-ticket", { method: "POST", body: {}, headers: auth });
         if (stopped) return;
         const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-        socket = new WebSocket(`${scheme}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
+        const seqParam = lastSeq > 0 ? `&last_seq=${lastSeq}` : "";
+        socket = new WebSocket(`${scheme}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}${seqParam}`);
         socket.onopen = () => {
           attempt = 0;
           setWsLive(true);
         };
-        socket.onmessage = () => void poll();
+        socket.onmessage = (ev) => {
+          try {
+            const frame = JSON.parse(String(ev.data)) as { seq?: unknown };
+            if (typeof frame?.seq === "number" && frame.seq > lastSeq) {
+              lastSeq = frame.seq;
+            }
+          } catch {
+            // Non-JSON keepalive or control frame.
+          }
+          void poll();
+        };
         socket.onclose = () => {
           setWsLive(false);
           reconnectLater();
         };
-      } catch {
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          return;
+        }
         reconnectLater();
       }
     };
@@ -272,7 +287,7 @@ export function QueueDisplay() {
         <div className="flex items-center gap-3">
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink ipad:text-4xl">{view.store_name}</h1>
           <span className="hidden rounded-full bg-muted px-3 py-1 text-xs font-semibold text-subink sm:inline-flex">
-            {view.orders.length} antrean aktif
+            {t.queueActiveCount.replace("{count}", String(view.orders.length))}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -290,7 +305,7 @@ export function QueueDisplay() {
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--state-ok-bg)] px-3 py-1 text-sm font-semibold text-[var(--state-ok-fg)]">
               <Wifi className="h-4 w-4" aria-hidden="true" />
-              {wsLive ? "Live Terhubung" : "Sinkronisasi"}
+              {wsLive ? t.queueLiveConnected : t.queueSyncing}
             </span>
           )}
         </div>
@@ -302,23 +317,23 @@ export function QueueDisplay() {
         <div className="order-first flex flex-col gap-4 md:order-last md:col-span-7">
           {spotlight ? (
             <section
-              aria-label="Baru dipanggil"
+              aria-label={t.queueJustCalledAria}
               aria-live="assertive"
               className="flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-[var(--brand-accent)] bg-[var(--brand-primary)] px-6 py-8 text-center text-[var(--brand-on-primary)]"
             >
               <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold uppercase tracking-wider">
                 <Bell className="h-4 w-4 text-[var(--brand-accent)]" aria-hidden="true" />
-                Siap Diambil Sekarang
+                {t.queueReadyNowBadge}
               </span>
               <p className="font-display text-6xl font-extrabold tracking-tight tabular-nums ipad:text-8xl">
                 {spotlight.queue_number}
               </p>
-              <p className="text-sm opacity-90 ipad:text-base">Silakan ambil pesanan Anda di meja pengambilan</p>
+              <p className="text-sm opacity-90 ipad:text-base">{t.queuePickupCounterHint}</p>
             </section>
           ) : null}
           <QueueColumn
             title={t.queueReady}
-            numbers={readyOrders}
+            numbers={remainingReady}
             emptyText={t.queueNoneReady}
             tone="ok"
           />

@@ -120,7 +120,33 @@ fun CassyTonalButton(
             .defaultMinSize(minWidth = CassyDimens.TouchTargetMin, minHeight = height)
             .cassyPressScale(interactionSource, enabled && !loading)
     ) {
-        CassyButtonContent(text = text, loading = loading, icon = icon, tint = MaterialTheme.colorScheme.onSurface)
+        CassyButtonContent(text = text, loading = loading, icon = icon, tint = colors.contentColor)
+    }
+}
+
+@Composable
+fun CassyIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    androidx.compose.material3.IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.defaultMinSize(
+            minWidth = CassyDimens.TouchTargetMin,
+            minHeight = CassyDimens.TouchTargetMin
+        )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else tint.copy(alpha = 0.4f),
+            modifier = Modifier.size(CassyDimens.IconSizeMd)
+        )
     }
 }
 

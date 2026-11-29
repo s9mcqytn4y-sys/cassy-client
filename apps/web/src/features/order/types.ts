@@ -91,9 +91,12 @@ export function isFeatureEnabled(features: Record<string, boolean> | undefined, 
 /** One person's share of a split order; the token is shown once and never readable again. */
 export interface SplitShareLink {
   split_number: number;
+  label?: string;
   amount: number;
   token: string;
 }
+
+export type SplitMode = "full" | "equal" | "by_item";
 
 export type ServiceMode = "pickup" | "table";
 

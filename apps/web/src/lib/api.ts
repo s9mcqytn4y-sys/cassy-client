@@ -20,6 +20,7 @@ export interface RequestOptions {
   body?: unknown;
   /** Extra headers, e.g. `Authorization: Display <token>` for the queue screen. */
   headers?: Record<string, string>;
+  signal?: AbortSignal;
 }
 
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -35,9 +36,13 @@ export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Prom
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       credentials: "same-origin",
-      cache: "no-store"
+      cache: "no-store",
+      signal: opts.signal
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
     throw new ApiError(0, "Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.");
   }
 

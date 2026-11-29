@@ -23,6 +23,12 @@ interface ServiceRequest {
 const NOTE_MAX = 80;
 const DEFAULT_COOLDOWN_SEC = 60;
 const COOLDOWN_STORAGE_KEY = "cassy.callWaiter.cooldownUntilMs";
+const OPEN_SHEET_POLL_MS = 10_000;
+
+function resolveCooldownKey(): string {
+  if (typeof window === "undefined") return COOLDOWN_STORAGE_KEY;
+  return `${COOLDOWN_STORAGE_KEY}:${window.location.pathname}`;
+}
 
 function formatMmSs(totalSec: number): string {
   const m = Math.floor(totalSec / 60);
@@ -50,7 +56,7 @@ export function CallWaiter({ onNotify }: { onNotify: (message: string) => void }
       const next = Math.max(prev, untilMs);
       try {
         if (next > Date.now()) {
-          window.sessionStorage.setItem(COOLDOWN_STORAGE_KEY, String(next));
+          window.sessionStorage.setItem(resolveCooldownKey(), String(next));
         }
       } catch {
         // Ignore sessionStorage restrictions in private contexts.
@@ -61,7 +67,7 @@ export function CallWaiter({ onNotify }: { onNotify: (message: string) => void }
 
   useEffect(() => {
     try {
-      const saved = Number(window.sessionStorage.getItem(COOLDOWN_STORAGE_KEY) ?? "0");
+      const saved = Number(window.sessionStorage.getItem(resolveCooldownKey()) ?? "0");
       if (saved > Date.now()) {
         setCooldownUntilMs(saved);
       }
@@ -108,7 +114,12 @@ export function CallWaiter({ onNotify }: { onNotify: (message: string) => void }
   }, [applyCooldownUntil, t.callWaiterFailed]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    void load();
+    const id = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, OPEN_SHEET_POLL_MS);
+    return () => window.clearInterval(id);
   }, [open, load]);
 
   const send = async (tpl: Template) => {
@@ -159,7 +170,7 @@ export function CallWaiter({ onNotify }: { onNotify: (message: string) => void }
           setNowMs(Date.now());
           setOpen(true);
         }}
-        className="btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-semibold motion-safe:active:scale-[0.97] motion-safe:transition-transform"
+        className="btn-secondary inline-flex min-h-[48px] items-center gap-2 rounded-full px-4 text-sm font-semibold motion-safe:active:scale-[0.97] motion-safe:transition-transform"
       >
         <BellRing size={18} aria-hidden="true" />
         <span>{t.callWaiter}</span>

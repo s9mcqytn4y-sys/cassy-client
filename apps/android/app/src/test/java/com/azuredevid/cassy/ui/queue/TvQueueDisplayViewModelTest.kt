@@ -47,7 +47,7 @@ class TvQueueDisplayViewModelTest {
                     storeName = "Cassy Roastery Senopati",
                     storeTimezone = "Asia/Jakarta",
                     orders = listOf(
-                        PublicQueueEntry("A001", "confirmed"),
+                        PublicQueueEntry("A001", "queued"),
                         PublicQueueEntry("A002", "preparing"),
                         PublicQueueEntry("A003", "ready"),
                         PublicQueueEntry("A004", "served")

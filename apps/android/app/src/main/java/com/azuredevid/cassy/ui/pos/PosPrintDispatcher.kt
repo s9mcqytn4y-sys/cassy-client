@@ -111,10 +111,11 @@ internal class PosPrintDispatcher(
         }
 
         val router = KdsTicketRouter(printerManager, bluetoothPrinter = bluetoothPrinter)
-        val deliveryMode = if (order.orderType.equals("takeaway", ignoreCase = true)) {
-            KdsTicketRouter.OrderDeliveryMode.TAKEAWAY
-        } else {
-            KdsTicketRouter.OrderDeliveryMode.DINE_IN
+        val activeChannel = state.selectedSalesChannel
+        val deliveryMode = when {
+            activeChannel != null -> KdsTicketRouter.OrderDeliveryMode.PLATFORM_DELIVERY
+            order.orderType.equals("takeaway", ignoreCase = true) -> KdsTicketRouter.OrderDeliveryMode.TAKEAWAY
+            else -> KdsTicketRouter.OrderDeliveryMode.DINE_IN
         }
         val result = router.routeOrderDynamic(
             orderNumber = order.orderNumber.ifBlank { order.id.takeLast(8).uppercase() },
@@ -127,7 +128,9 @@ internal class PosPrintDispatcher(
             deliveryMode = deliveryMode,
             roundNumber = roundNumber,
             cashierTransportType = config.cashierTransportType,
-            cashierBluetoothMac = config.cashierBluetoothMac
+            cashierBluetoothMac = config.cashierBluetoothMac,
+            channelName = activeChannel?.name.orEmpty(),
+            externalOrderRef = state.externalOrderRef.trim()
         )
         return result.hasAnyFailover
     }
@@ -147,7 +150,9 @@ internal class PosPrintDispatcher(
                     copies = config.barCopies,
                     transportType = config.barTransportType,
                     bluetoothMac = config.barBluetoothMac,
-                    fallbackEndpoint = fallbackEndpoint
+                    fallbackEndpoint = fallbackEndpoint,
+                    paperWidthMm = config.barPaperWidthMm,
+                    fallbackPaperWidthMm = config.paperWidthMm
                 )
             )
         }
@@ -162,7 +167,9 @@ internal class PosPrintDispatcher(
                     copies = config.kitchenCopies,
                     transportType = config.kitchenTransportType,
                     bluetoothMac = config.kitchenBluetoothMac,
-                    fallbackEndpoint = fallbackEndpoint
+                    fallbackEndpoint = fallbackEndpoint,
+                    paperWidthMm = config.kitchenPaperWidthMm,
+                    fallbackPaperWidthMm = config.paperWidthMm
                 )
             )
         }
@@ -177,7 +184,9 @@ internal class PosPrintDispatcher(
                     copies = config.expediterCopies,
                     transportType = config.expediterTransportType,
                     bluetoothMac = config.expediterBluetoothMac,
-                    fallbackEndpoint = fallbackEndpoint
+                    fallbackEndpoint = fallbackEndpoint,
+                    paperWidthMm = config.expediterPaperWidthMm,
+                    fallbackPaperWidthMm = config.paperWidthMm
                 )
             )
         }
@@ -185,6 +194,11 @@ internal class PosPrintDispatcher(
     }
 
     fun resolveTableLabel(state: PosUiState): String {
+        val channel = state.selectedSalesChannel
+        if (channel != null) {
+            val ref = state.externalOrderRef.trim()
+            return if (ref.isNotBlank()) "${channel.name} #$ref" else channel.name
+        }
         return if (state.orderType == "TAKEAWAY") {
             "Takeaway"
         } else {
@@ -197,6 +211,7 @@ internal class PosPrintDispatcher(
             name = it.product.name,
             quantity = it.quantity,
             prepStation = it.product.prepStation,
+            variant = it.variantName,
             notes = it.notes
         )
     }

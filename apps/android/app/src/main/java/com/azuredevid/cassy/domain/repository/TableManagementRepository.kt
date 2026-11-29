@@ -14,6 +14,9 @@ interface TableManagementRepository {
     /** Non-archived tables with server-derived occupancy, in the order the backend returns them. */
     suspend fun listTables(): Result<List<TableEntry>>
 
+    /** Lists tables, optionally including archived rows for recovery. */
+    suspend fun listTables(includeArchived: Boolean): Result<List<TableEntry>> = listTables()
+
     /** Creates a table; the response carries the first QR token for printing. */
     suspend fun createTable(draft: TableDraft): Result<TableEntry>
 
@@ -22,6 +25,10 @@ interface TableManagementRepository {
 
     /** Retires a table; its QR stops resolving. Fails with `TABLE_SESSION_OPEN` while guests are seated. */
     suspend fun archiveTable(id: String): Result<Unit>
+
+    /** Restores an archived table back into active floor inventory (`POST /api/v1/pos/tables/{id}/unarchive`). */
+    suspend fun unarchiveTable(id: String): Result<TableEntry> =
+        Result.failure(UnsupportedOperationException("unarchiveTable not configured"))
 
     /**
      * Replaces the table's QR token; the old sticker stops working immediately. The backend does not

@@ -81,7 +81,7 @@ val appModule = module {
             androidContext(),
             CassyDatabase::class.java,
             CassyDatabase.DATABASE_NAME
-        ).fallbackToDestructiveMigration().build()
+        ).build()
     }
     single { get<CassyDatabase>().catalogCacheDao() }
     single { get<CassyDatabase>().offlineOrderDao() }
@@ -125,7 +125,9 @@ val repositoryModule = module {
         KtorAuthRepository(
             httpClient = get(),
             serverSettings = get(),
-            sessionManager = get()
+            sessionManager = get(),
+            realtimeClient = get(),
+            catalogCacheDao = get()
         )
     }
 
@@ -137,10 +139,12 @@ val repositoryModule = module {
     }
 
     single<CatalogRepository> {
+        val sessionManager = get<SessionManager>()
         KtorCatalogRepository(
             httpClient = get(),
             serverSettings = get(),
-            catalogCacheDao = get()
+            catalogCacheDao = get(),
+            storeSlugProvider = { sessionManager.getStoreSlug() }
         )
     }
 
@@ -183,9 +187,11 @@ val repositoryModule = module {
     }
 
     single {
+        val sessionManager = get<SessionManager>()
         OfflineSyncCoordinator(
             offlineOrderDao = get(),
-            posOrderRepository = get()
+            posOrderRepository = get(),
+            activeStoreSlugProvider = { sessionManager.getStoreSlug() }
         )
     }
 
@@ -263,23 +269,53 @@ val viewModelModule = module {
     }
     viewModel {
         com.azuredevid.cassy.ui.queue.TvQueueDisplayViewModel(
-            repository = get()
+            repository = get(),
+            serverSettings = get()
         )
     }
     viewModel {
         StorePairingViewModel(
             authRepository = get(),
             healthMonitor = get(),
-            savedStateHandle = get()
+            savedStateHandle = get(),
+            serverSettings = get()
         )
     }
     viewModel {
+        val offlineDao = get<OfflineOrderDao>()
+        val catalogDao = get<com.azuredevid.cassy.data.local.CatalogCacheDao>()
+        val sessionMgr = get<SessionManager>()
+        val adminRoles = setOf("owner", "manager")
         ServerConfigViewModel(
             serverSettings = get(),
             httpClient = get(),
             healthMonitor = get(),
             localDiscovery = get(),
-            savedStateHandle = get()
+            savedStateHandle = get(),
+            pendingOfflineOrdersCount = {
+                val slug = sessionMgr.getStoreSlug()
+                if (!slug.isNullOrBlank()) offlineDao.countPendingForStore(slug) else offlineDao.countPending()
+            },
+            onEnvironmentChanged = {
+                get<CassyRealtimeClient>().resetSequence()
+                sessionMgr.clearSession(preserveDeviceBinding = false)
+                catalogDao.clearAll()
+            },
+            canUnlockWithPin = {
+                val session = sessionMgr.currentSession()
+                session?.isAuthenticated == true &&
+                    session.staff?.role?.lowercase() in adminRoles &&
+                    !session.offlinePinVerifier?.verifier.isNullOrBlank()
+            },
+            verifyAdminPin = { pin ->
+                val session = sessionMgr.currentSession()
+                session?.isAuthenticated == true &&
+                    session.staff?.role?.lowercase() in adminRoles &&
+                    com.azuredevid.cassy.domain.model.LocalPinVerifier.verify(
+                        pin = pin,
+                        storedVerifier = session.offlinePinVerifier?.verifier
+                    )
+            }
         )
     }
     viewModel {
@@ -294,10 +330,14 @@ val viewModelModule = module {
     viewModel {
         val shifts = get<ShiftRepository>()
         val offline = get<OfflineOrderDao>()
+        val sessionMgr = get<SessionManager>()
         DeviceRoleViewModel(
             profiles = get(),
             hasOpenShift = { shifts.getCurrentShift().getOrNull() != null },
-            pendingOfflineOrders = { offline.getPendingOrders().size }
+            pendingOfflineOrders = {
+                val slug = sessionMgr.getStoreSlug()
+                if (!slug.isNullOrBlank()) offline.countPendingForStore(slug) else offline.countPending()
+            }
         )
     }
     viewModel {
@@ -367,7 +407,8 @@ val viewModelModule = module {
     viewModel {
         SplitSettlementViewModel(
             splitBills = get(),
-            posOrders = get()
+            posOrders = get(),
+            realtime = get()
         )
     }
 }

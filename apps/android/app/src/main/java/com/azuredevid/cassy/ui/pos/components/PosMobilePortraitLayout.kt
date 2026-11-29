@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.azuredevid.cassy.R
+import com.azuredevid.cassy.domain.repository.PosSalesChannel
 import com.azuredevid.cassy.domain.repository.PosTable
 import com.azuredevid.cassy.data.model.CatalogProduct
 import com.azuredevid.cassy.data.model.OrderQuote
@@ -121,8 +122,24 @@ fun PosMobilePortraitLayout(
     splitBillEnabled: Boolean = true,
     canReopenClosedTab: Boolean = false,
     hasLastSettledOrder: Boolean = false,
+    lastSettledNeedsServe: Boolean = false,
     onReopenClosedTab: () -> Unit = {},
+    onParkTab: () -> Unit = {},
+    onServeLastOrder: () -> Unit = {},
     onOpenDigitalReceipt: () -> Unit = {},
+    onOpenRefundOrder: () -> Unit = {},
+    onNavigateToTvQueue: () -> Unit = {},
+    onCloseTableSession: ((String) -> Unit)? = null,
+    onMoveTableSession: ((String, String) -> Unit)? = null,
+    onMergeTableSession: ((String, String) -> Unit)? = null,
+    onSplitTableSession: ((String, String) -> Unit)? = null,
+    onExtendTableSession: ((String, Int) -> Unit)? = null,
+    salesChannels: List<PosSalesChannel> = emptyList(),
+    selectedSalesChannelId: String? = null,
+    externalOrderRef: String = "",
+    onSelectSalesChannel: (String?) -> Unit = {},
+    onExternalOrderRefChanged: (String) -> Unit = {},
+    onSubmitPlatformPayment: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
@@ -408,14 +425,32 @@ fun PosMobilePortraitLayout(
                     splitBillEnabled = splitBillEnabled,
                     canReopenClosedTab = canReopenClosedTab,
                     hasLastSettledOrder = hasLastSettledOrder,
+                    lastSettledNeedsServe = lastSettledNeedsServe,
                     onReopenClosedTab = {
                         showCartSheet = false
                         onReopenClosedTab()
+                    },
+                    onParkTab = {
+                        showCartSheet = false
+                        onParkTab()
+                    },
+                    onServeLastOrder = {
+                        showCartSheet = false
+                        onServeLastOrder()
                     },
                     onOpenDigitalReceipt = {
                         showCartSheet = false
                         onOpenDigitalReceipt()
                     },
+                    onOpenRefundOrder = {
+                        showCartSheet = false
+                        onOpenRefundOrder()
+                    },
+                    onCloseTableSession = onCloseTableSession,
+                    onMoveTableSession = onMoveTableSession,
+                    onMergeTableSession = onMergeTableSession,
+                    onSplitTableSession = onSplitTableSession,
+                    onExtendTableSession = onExtendTableSession,
                     onOpenSplitBill = {
                         showCartSheet = false
                         onOpenSplitBill()
@@ -423,6 +458,15 @@ fun PosMobilePortraitLayout(
                     onOpenOpenBills = {
                         showCartSheet = false
                         onOpenOpenBills()
+                    },
+                    salesChannels = salesChannels,
+                    selectedSalesChannelId = selectedSalesChannelId,
+                    externalOrderRef = externalOrderRef,
+                    onSelectSalesChannel = onSelectSalesChannel,
+                    onExternalOrderRefChanged = onExternalOrderRefChanged,
+                    onSubmitPlatformPayment = {
+                        showCartSheet = false
+                        onSubmitPlatformPayment()
                     }
                 )
             }

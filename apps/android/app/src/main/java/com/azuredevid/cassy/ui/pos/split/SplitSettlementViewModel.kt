@@ -79,7 +79,8 @@ sealed interface SplitSettlementEffect {
  */
 class SplitSettlementViewModel(
     private val splitBills: SplitBillRepository,
-    private val posOrders: PosOrderRepository
+    private val posOrders: PosOrderRepository,
+    private val realtime: com.azuredevid.cassy.domain.repository.RealtimeEventSource? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SplitSettlementUiState())
@@ -90,6 +91,23 @@ class SplitSettlementViewModel(
 
     /** Pending idempotency key per share, kept across retries until the server answers. */
     private val shareKeys = mutableMapOf<String, String>()
+    private var qrisPollJob: kotlinx.coroutines.Job? = null
+
+    init {
+        realtime?.let { source ->
+            viewModelScope.launch {
+                source.events.collect { event ->
+                    val billId = _uiState.value.bill?.order?.id ?: return@collect
+                    if (_uiState.value.activeQris != null &&
+                        event.payloadJson.contains(billId, ignoreCase = true) &&
+                        (event.type.contains("paid", ignoreCase = true) || event.type.contains("settled", ignoreCase = true))
+                    ) {
+                        reload(billId, initial = false)
+                    }
+                }
+            }
+        }
+    }
 
     /** Opens the dialog for [orderId]: plan choice when undivided, settlement when already divided. */
     fun open(orderId: String) {
@@ -108,6 +126,8 @@ class SplitSettlementViewModel(
     }
 
     fun close() {
+        qrisPollJob?.cancel()
+        qrisPollJob = null
         _uiState.value = SplitSettlementUiState()
     }
 
@@ -170,7 +190,21 @@ class SplitSettlementViewModel(
     }
 
     fun dismissQris() {
+        qrisPollJob?.cancel()
+        qrisPollJob = null
         _uiState.update { it.copy(activeQris = null, qrisShareId = null) }
+    }
+
+    private fun startQrisPoll(orderId: String) {
+        qrisPollJob?.cancel()
+        qrisPollJob = viewModelScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true &&
+                _uiState.value.activeQris != null
+            ) {
+                kotlinx.coroutines.delay(3_000L)
+                reload(orderId, initial = false)
+            }
+        }
     }
 
     private fun pay(shareId: String, input: (key: String, orderId: String) -> InitiatePosPaymentInput) {
@@ -195,6 +229,7 @@ class SplitSettlementViewModel(
                             qrisShareId = if (isQris) shareId else null
                         )
                     }
+                    if (isQris) startQrisPoll(bill.order.id)
                     reload(bill.order.id, initial = false)
                 },
                 onFailure = { err ->

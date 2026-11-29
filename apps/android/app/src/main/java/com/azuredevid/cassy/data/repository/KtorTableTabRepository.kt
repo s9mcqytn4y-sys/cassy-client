@@ -31,6 +31,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
+private data class PosTableSessionEmbeddedDto(
+    val id: String = "",
+    @SerialName("opened_at") val openedAt: String = "",
+    @SerialName("ends_at") val endsAt: String? = null,
+    @SerialName("extended_minutes") val extendedMinutes: Int = 0
+)
+
+@Serializable
 private data class PosTableDto(
     val id: String,
     @SerialName("table_number") val tableNumber: String = "",
@@ -38,7 +46,10 @@ private data class PosTableDto(
     val section: String = "",
     val capacity: Int = 0,
     val status: String = "available",
-    @SerialName("unpaid_amount") val unpaidAmount: Long = 0L
+    @SerialName("unpaid_amount") val unpaidAmount: Long = 0L,
+    val session: PosTableSessionEmbeddedDto? = null,
+    @SerialName("timer_state") val timerState: String = "none",
+    @SerialName("merged_into_table_id") val mergedIntoTableId: String? = null
 )
 
 @Serializable
@@ -119,9 +130,15 @@ private data class TableSessionResponseDto(
     val id: String,
     @SerialName("table_id") val tableId: String = "",
     val status: String = "",
-    @SerialName("expires_at") val expiresAt: String? = null
+    @SerialName("ends_at") val endsAt: String? = null,
+    @SerialName("expires_at") val legacyExpiresAt: String? = null
 ) {
-    fun toDomain() = PosTableSessionSummary(id = id, tableId = tableId, status = status, expiresAt = expiresAt)
+    fun toDomain() = PosTableSessionSummary(
+        id = id,
+        tableId = tableId,
+        status = status,
+        expiresAt = endsAt ?: legacyExpiresAt
+    )
 }
 
 @Serializable
@@ -155,7 +172,19 @@ class KtorTableTabRepository(
             }
             Result.success(
                 response.body<TableBoardResponseDto>().tables.map {
-                    PosTable(it.id, it.tableNumber, it.label, it.section, it.capacity, it.status, it.unpaidAmount)
+                    PosTable(
+                        id = it.id,
+                        tableNumber = it.tableNumber,
+                        label = it.label,
+                        section = it.section,
+                        capacity = it.capacity,
+                        status = it.status,
+                        unpaidAmount = it.unpaidAmount,
+                        sessionId = it.session?.id?.takeIf { s -> s.isNotBlank() },
+                        sessionEndsAt = it.session?.endsAt,
+                        timerState = it.timerState,
+                        mergedIntoTableId = it.mergedIntoTableId?.takeIf { m -> m.isNotBlank() }
+                    )
                 }
             )
         } catch (t: Throwable) {
@@ -235,7 +264,14 @@ class KtorTableTabRepository(
                 setBody(
                     SubmitRoundRequestDto(
                         idempotencyKey = idempotencyKey,
-                        items = items.map { CreateOrderItemInputDto(it.productId, it.quantity, it.notes.takeIf { n -> n.isNotBlank() }) }
+                        items = items.map {
+                            CreateOrderItemInputDto(
+                                productId = it.productId,
+                                variantId = it.variantId?.takeIf { v -> v.isNotBlank() },
+                                quantity = it.quantity,
+                                notes = it.notes.takeIf { n -> n.isNotBlank() }
+                            )
+                        }
                     )
                 )
             }
@@ -270,8 +306,33 @@ class KtorTableTabRepository(
         }
     }
 
-    override suspend fun closeTableSession(sessionId: String): Result<PosTableSessionSummary> =
-        postTableSessionAction(sessionId, "close", null, "Gagal menutup sesi meja.")
+    override suspend fun openTableSession(tableId: String): Result<PosTableSessionSummary> = withContext(ioDispatcher) {
+        try {
+            val response = httpClient.post("${baseUrl()}/api/v1/pos/tables/$tableId/sessions/open") {
+                contentType(ContentType.Application.Json)
+            }
+            if (!response.status.isSuccess()) {
+                return@withContext Result.failure(HttpErrorMapper.toDomainException(response, "Gagal membuka sesi meja."))
+            }
+            Result.success(response.body<TableSessionResponseDto>().toDomain())
+        } catch (t: Throwable) {
+            Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal membuka sesi meja."))
+        }
+    }
+
+    override suspend fun closeTableSession(sessionId: String): Result<PosTableSessionSummary> = withContext(ioDispatcher) {
+        try {
+            val response = httpClient.post("${baseUrl()}/api/v1/pos/table-sessions/$sessionId/close") {
+                contentType(ContentType.Application.Json)
+            }
+            if (!response.status.isSuccess()) {
+                return@withContext Result.failure(HttpErrorMapper.toDomainException(response, "Gagal menutup sesi meja."))
+            }
+            Result.success(response.body<TableSessionResponseDto>().toDomain())
+        } catch (t: Throwable) {
+            Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal menutup sesi meja."))
+        }
+    }
 
     override suspend fun moveTableSession(sessionId: String, toTableId: String): Result<PosTableSessionSummary> =
         postTableSessionAction(sessionId, "move", MoveSessionRequestDto(toTableId), "Gagal memindahkan meja.")
@@ -285,18 +346,16 @@ class KtorTableTabRepository(
     override suspend fun extendTableSession(sessionId: String, minutes: Int): Result<PosTableSessionSummary> =
         postTableSessionAction(sessionId, "extend", ExtendTimerRequestDto(minutes), "Gagal memperpanjang waktu meja.")
 
-    private suspend fun postTableSessionAction(
+    private suspend inline fun <reified T : Any> postTableSessionAction(
         sessionId: String,
         action: String,
-        body: Any?,
+        body: T,
         fallbackError: String
     ): Result<PosTableSessionSummary> = withContext(ioDispatcher) {
         try {
             val response = httpClient.post("${baseUrl()}/api/v1/pos/table-sessions/$sessionId/$action") {
                 contentType(ContentType.Application.Json)
-                if (body != null) {
-                    setBody(body)
-                }
+                setBody(body)
             }
             if (!response.status.isSuccess()) {
                 return@withContext Result.failure(HttpErrorMapper.toDomainException(response, fallbackError))

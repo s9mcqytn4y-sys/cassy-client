@@ -95,7 +95,11 @@ fun TableManagementScreen(
         val id = pendingPdfId
         pendingPdfId = null
         if (uri != null && id != null) {
-            viewModel.exportTentCard(id, pdfHeading, pdfScanHint) { context.contentResolver.openOutputStream(uri) }
+            if (id == "__ALL__") {
+                viewModel.exportAllTentCards(pdfHeading, pdfScanHint) { context.contentResolver.openOutputStream(uri) }
+            } else {
+                viewModel.exportTentCard(id, pdfHeading, pdfScanHint) { context.contentResolver.openOutputStream(uri) }
+            }
         }
     }
 
@@ -137,6 +141,23 @@ fun TableManagementScreen(
                     IconButton(onClick = viewModel::refresh, enabled = !state.isBusy) {
                         Icon(imageVector = Icons.Rounded.Refresh, contentDescription = stringResource(R.string.a11y_refresh))
                     }
+                    if (state.canManageQr && state.displayedTables.any { !it.isArchived && !it.qrUrl.isNullOrBlank() }) {
+                        com.azuredevid.cassy.ui.designsystem.CassySecondaryButton(
+                            text = stringResource(R.string.tables_btn_export_all_pdf),
+                            onClick = {
+                                pendingPdfId = "__ALL__"
+                                pdfLauncher.launch("Cassy-QR-Meja-A6.pdf")
+                            },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.padding(end = CassyDimens.SpaceSm)
+                        )
+                        com.azuredevid.cassy.ui.designsystem.CassyTonalButton(
+                            text = stringResource(R.string.tables_btn_print_all_qr),
+                            onClick = { viewModel.printAllPosters(posterCopy) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.padding(end = CassyDimens.SpaceSm)
+                        )
+                    }
                     if (state.canManageTables) {
                         CassyPrimaryButton(
                             text = stringResource(R.string.tables_btn_add),
@@ -159,9 +180,38 @@ fun TableManagementScreen(
             rightWeight = PANEL_WEIGHT,
             leftContent = {
                 CassySectionHeader(
-                    title = stringResource(R.string.tables_list_title, state.tables.size),
+                    title = stringResource(R.string.tables_list_title, state.displayedTables.size),
                     subtitle = stringResource(R.string.tables_list_subtitle)
                 )
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = CassyDimens.SpaceSm),
+                    horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
+                ) {
+                    androidx.compose.material3.FilterChip(
+                        selected = state.selectedSection == "ALL",
+                        onClick = { viewModel.selectSection("ALL") },
+                        label = { Text(stringResource(R.string.pos_floor_zone_all)) },
+                        modifier = Modifier.height(CassyDimens.TouchTargetMin)
+                    )
+                    state.sections.forEach { sec ->
+                        androidx.compose.material3.FilterChip(
+                            selected = state.selectedSection.equals(sec, ignoreCase = true),
+                            onClick = { viewModel.selectSection(sec) },
+                            label = { Text(sec) },
+                            modifier = Modifier.height(CassyDimens.TouchTargetMin)
+                        )
+                    }
+                    if (state.canManageTables) {
+                        androidx.compose.material3.FilterChip(
+                            selected = state.showArchived,
+                            onClick = { viewModel.setShowArchived(!state.showArchived) },
+                            label = { Text(stringResource(R.string.tables_filter_show_archived)) },
+                            modifier = Modifier.height(CassyDimens.TouchTargetMin)
+                        )
+                    }
+                }
                 state.loadError?.let { error ->
                     CassyErrorBanner(
                         message = when (error) {
@@ -173,7 +223,7 @@ fun TableManagementScreen(
                     )
                 }
                 when {
-                    state.isLoading && state.tables.isEmpty() -> repeat(3) {
+                    state.isLoading && state.displayedTables.isEmpty() -> repeat(3) {
                         CassyShimmerBox(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -181,7 +231,7 @@ fun TableManagementScreen(
                                 .padding(top = CassyDimens.SpaceMd)
                         )
                     }
-                    state.tables.isEmpty() && state.loadError == null -> CassyEmptyState(
+                    state.displayedTables.isEmpty() && state.loadError == null -> CassyEmptyState(
                         icon = Icons.Rounded.TableRestaurant,
                         title = stringResource(R.string.tables_empty_title),
                         subtitle = stringResource(R.string.tables_empty_subtitle),
@@ -196,7 +246,7 @@ fun TableManagementScreen(
                             .fillMaxSize()
                             .padding(top = CassyDimens.SpaceMd)
                     ) {
-                        items(state.tables, key = { it.id }) { table ->
+                        items(state.displayedTables, key = { it.id }) { table ->
                             TableCard(
                                 table = table,
                                 isSelected = table.id == state.selectedTableId,
@@ -232,7 +282,8 @@ fun TableManagementScreen(
                             editingId = selected.id
                             showForm = true
                         },
-                        onArchive = { confirmArchiveId = selected.id }
+                        onArchive = { confirmArchiveId = selected.id },
+                        onUnarchive = { viewModel.unarchiveTable(selected.id) }
                     )
                 }
             }

@@ -18,7 +18,14 @@ import { PaymentView } from "./PaymentView";
 import { defaultVariant, ProductCard, ProductRow } from "./MenuItems";
 import { ProductOptionsSheet } from "./ProductOptionsSheet";
 import { moneyTaken, orderPhase, writeActiveOrder } from "./status";
-import { isFeatureEnabled, type CatalogProduct, type GuestOrderSummary, type PayMethod, type ServiceMode } from "./types";
+import {
+  isFeatureEnabled,
+  type CatalogProduct,
+  type GuestOrderSummary,
+  type PayMethod,
+  type ServiceMode,
+  type SplitMode
+} from "./types";
 import { SplitView } from "./SplitView";
 import { CallWaiter } from "./CallWaiter";
 import { StoreHeader } from "./StoreHeader";
@@ -39,7 +46,9 @@ export function OrderApp({ token }: { token: string }) {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [cancellingOrder, setCancellingOrder] = useState(false);
   const [guestName, setGuestName] = useState("");
+  const [splitMode, setSplitMode] = useState<SplitMode>("full");
   const [splitCount, setSplitCount] = useState<number | null>(null);
+  const [unitAssignments, setUnitAssignments] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (data?.orders) setGuestOrders(data.orders);
@@ -88,10 +97,13 @@ export function OrderApp({ token }: { token: string }) {
     quote,
     methods,
     guestName,
+    splitMode,
     splitCount,
+    unitAssignments,
     t,
     dispatch,
     setCartOpen,
+    setSplitMode,
     setSplitCount,
     onSessionExpired: () => void reload(),
     onQuoteStale: () => void refresh()
@@ -102,12 +114,22 @@ export function OrderApp({ token }: { token: string }) {
 
   const [actionToast, setActionToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastFocused = useRef(false);
 
-  const notify = useCallback((message: string) => {
-    setActionToast(message);
+  const scheduleToastClear = useCallback((ms = 3200) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setActionToast(null), 2600);
+    toastTimer.current = setTimeout(() => {
+      if (!toastFocused.current) setActionToast(null);
+    }, ms);
   }, []);
+
+  const notify = useCallback(
+    (message: string) => {
+      setActionToast(message);
+      scheduleToastClear();
+    },
+    [scheduleToastClear]
+  );
 
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -120,36 +142,53 @@ export function OrderApp({ token }: { token: string }) {
   }, [viewingPayment]);
 
   useEffect(() => {
-    // A served order is done; a cancelled one stays so a guest who paid still sees where to ask for the refund.
     const served = tracked?.status === "served" || tracked?.status === "completed";
     if (state === "ready") writeActiveOrder(token, order && !served ? { order, payment, shares: shares ?? undefined } : null);
   }, [state, token, order, payment, shares, tracked?.status]);
 
-  // The moment the guest waits for after paying: ready at the bar (pickup) or delivered to the table.
   const serviceMode: ServiceMode = data?.table.service_mode ?? "pickup";
   const arrived =
     serviceMode === "table" ? tracked?.status === "served" || tracked?.status === "completed" : tracked?.status === "ready";
   const arrivedText = serviceMode === "table" ? t.toastDelivered : t.toastReady;
 
   useEffect(() => {
-    if (!data) return;
+    if (!data) {
+      if (state === "missing") document.title = `${t.tableMissingTitle} | Cassy`;
+      else if (state === "maintenance") document.title = `${t.maintenanceTitle} | Cassy`;
+      else if (state === "failed") document.title = `${t.loadFailedTitle} | Cassy`;
+      return;
+    }
     const base = `${data.table.store_name} | ${data.table.label || `${t.table} ${data.table.table_number}`}`;
-    // A guest on another tab sees the news in the tab bar.
     const apply = () => {
       document.title = arrived && document.hidden ? `${arrivedText} | ${base}` : base;
     };
     apply();
     document.addEventListener("visibilitychange", apply);
     return () => document.removeEventListener("visibilitychange", apply);
-  }, [data, t.table, arrived, arrivedText]);
+  }, [data, state, t.table, t.tableMissingTitle, t.maintenanceTitle, t.loadFailedTitle, arrived, arrivedText]);
 
   const bellEnabled = isFeatureEnabled(data?.table.features, "guest_bell_sound_enabled");
-  const { muted, toggleSound, toast } = useOrderBell(bellEnabled && arrived, arrivedText, serviceMode);
+  const { muted, toggleSound, toast, dismissBellToast } = useOrderBell(bellEnabled && arrived, arrivedText, serviceMode);
   const online = useOnlineStatus(() => void refresh());
-  const notices = <Notices toast={cartOpen || optionsFor || ordersOpen ? null : (actionToast ?? toast)} offline={!online} offlineText={t.offline} />;
+  const modalOpen = Boolean(cartOpen || optionsFor || ordersOpen);
+  const activeToast = modalOpen ? null : (actionToast ?? toast);
+  const notices = (
+    <Notices
+      toast={activeToast}
+      offline={!online}
+      offlineText={t.offline}
+      onDismissToast={() => {
+        setActionToast(null);
+        dismissBellToast();
+      }}
+      onToastFocusChange={(focused) => {
+        toastFocused.current = focused;
+        if (!focused && actionToast) scheduleToastClear(2000);
+      }}
+    />
+  );
 
   const sections = useMemo(() => menuSections(data?.categories ?? [], data?.products ?? [], t.otherMenu), [data, t.otherMenu]);
-  // About the first screen at 360 to 390 px: two rows of the two-column grid.
   const eagerIds = useMemo(() => new Set(sections.flatMap((s) => s.products).slice(0, 4).map((p) => p.id)), [sections]);
   const multiVariant = useMemo(() => new Set((data?.products ?? []).filter((p) => p.variants.length > 1).map((p) => p.id)), [data]);
   const itemCount = lines.reduce((sum, l) => sum + l.quantity, 0);
@@ -171,23 +210,26 @@ export function OrderApp({ token }: { token: string }) {
     return () => setHidePoweredBy(false);
   }, [data?.cms.hide_powered_by_badge, setHidePoweredBy]);
 
-  const handleSelfCancelOrder = useCallback(async () => {
-    if (!order || cancellingOrder) return;
-    setCancellingOrder(true);
-    try {
-      await apiFetch(`/api/v1/public/guest/orders/${encodeURIComponent(order.id)}/cancel`, {
-        method: "POST",
-        body: {}
-      });
-      startOver();
-      notify(t.orderCancelledToast);
-      void refreshGuestOrders();
-    } catch {
-      notify(t.cancelOrderFailed);
-    } finally {
-      setCancellingOrder(false);
-    }
-  }, [order, cancellingOrder, startOver, notify, t.orderCancelledToast, t.cancelOrderFailed, refreshGuestOrders]);
+  const handleSelfCancelOrder = useCallback(
+    async (reason?: string) => {
+      if (!order || cancellingOrder) return;
+      setCancellingOrder(true);
+      try {
+        await apiFetch(`/api/v1/public/guest/orders/${encodeURIComponent(order.id)}/cancel`, {
+          method: "POST",
+          body: reason ? { reason } : {}
+        });
+        startOver();
+        notify(t.orderCancelledToast);
+        void refreshGuestOrders();
+      } catch {
+        notify(t.cancelOrderFailed);
+      } finally {
+        setCancellingOrder(false);
+      }
+    },
+    [order, cancellingOrder, startOver, notify, t.orderCancelledToast, t.cancelOrderFailed, refreshGuestOrders]
+  );
 
   if (state === "loading") {
     return (
@@ -209,12 +251,23 @@ export function OrderApp({ token }: { token: string }) {
   const announcement = locale === "en-US" ? cms.announcement_banner_en : cms.announcement_banner_id;
   const tagline = locale === "en-US" ? cms.hero_subtitle_en : cms.hero_subtitle_id;
   const brand = brandVariables(cms.primary_hex) as React.CSSProperties;
+  const canSelfCancel = phase === "awaiting" && isFeatureEnabled(table.features, "guest_self_cancel_enabled");
 
   if (shares && order && viewingPayment && phase === "awaiting") {
     return (
       <div style={brand}>
         {notices}
-        <SplitView orderId={order.id} shares={shares} onBack={() => setViewingPayment(false)} />
+        <SplitView
+          orderId={order.id}
+          orderNumber={tracked?.order_number ?? order.number}
+          storeName={table.store_name}
+          shares={shares}
+          canSelfCancel={canSelfCancel}
+          cancelling={cancellingOrder}
+          onCancelOrder={(reason) => void handleSelfCancelOrder(reason)}
+          onNotify={notify}
+          onBack={() => setViewingPayment(false)}
+        />
       </div>
     );
   }
@@ -224,7 +277,6 @@ export function OrderApp({ token }: { token: string }) {
       <div style={brand}>
         {notices}
         <PaymentView
-          // A split order reaches here only once paid or cancelled, where PaymentView does not read the payment.
           payment={payment ?? { id: "split", amount: 0 }}
           phase={phase}
           moneyTaken={moneyTaken(tracked)}
@@ -246,9 +298,9 @@ export function OrderApp({ token }: { token: string }) {
           muted={muted}
           bellEnabled={bellEnabled}
           emailReceiptEnabled={isFeatureEnabled(table.features, "guest_email_receipt_enabled")}
-          canSelfCancel={phase === "awaiting" && isFeatureEnabled(table.features, "guest_self_cancel_enabled")}
+          canSelfCancel={canSelfCancel}
           cancelling={cancellingOrder}
-          onCancelOrder={() => void handleSelfCancelOrder()}
+          onCancelOrder={(reason) => void handleSelfCancelOrder(reason)}
           onToggleSound={toggleSound}
           onBack={() => setViewingPayment(false)}
           onOrderAgain={startOver}
@@ -256,6 +308,8 @@ export function OrderApp({ token }: { token: string }) {
       </div>
     );
   }
+
+  const splitGateOpen = table.split_enabled === true && methods.includes("qris");
 
   return (
     <div style={brand} className="mx-auto flex min-h-dvh max-w-lg flex-col md:max-w-3xl lg:max-w-4xl">
@@ -277,7 +331,13 @@ export function OrderApp({ token }: { token: string }) {
         announcement={announcement}
         orderCount={Math.max(guestOrders.length, order ? 1 : 0)}
         onOpenOrders={openGuestOrders}
-        actionSlot={table.call_waiter_enabled && table.ordering_open ? <CallWaiter onNotify={notify} /> : null}
+        actionSlot={
+          table.call_waiter_enabled &&
+          table.closed_reason !== "table_inactive" &&
+          (table.ordering_open || table.closed_reason === "paused" || order !== null || guestOrders.length > 0) ? (
+            <CallWaiter onNotify={notify} />
+          ) : null
+        }
       />
 
       {order && !viewingPayment ? (
@@ -310,7 +370,7 @@ export function OrderApp({ token }: { token: string }) {
         ) : (
           sections.map((section) => (
             <section key={section.id} aria-labelledby={sectionId(section.id)} className="cassy-menu-section mt-7">
-              <h2 id={sectionId(section.id)} className="scroll-mt-20 text-xl font-extrabold tracking-tight">
+              <h2 id={sectionId(section.id)} className="scroll-mt-24 text-xl font-extrabold tracking-tight">
                 {section.name}
               </h2>
               {(() => {
@@ -342,15 +402,14 @@ export function OrderApp({ token }: { token: string }) {
         )}
       </div>
 
-      {itemCount > 0 && !cartOpen && !optionsFor && !ordersOpen ? (
-        // Floating cart CTA dock in thumb reach; hidden while a modal sheet is open so it never peeks under the backdrop.
+      {itemCount > 0 && !modalOpen ? (
         <div data-cart-bar className="sticky bottom-0 z-20 mt-auto border-t border-subtle bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur supports-[backdrop-filter]:bg-surface/85 md:px-6">
           <button type="button" data-cart-cta onClick={() => setCartOpen(true)} className="btn-primary mx-auto flex min-h-[56px] w-full cursor-pointer items-center justify-between rounded-xl px-5 text-base font-bold shadow-md md:max-w-md">
             <span className="flex items-center gap-2.5">
               <ShoppingBag size={20} aria-hidden="true" />
               {t.viewCart} ({itemCount} {t.items})
             </span>
-            <span className="tabular-nums">{quote ? formatIdr(quote.total_amount) : ""}</span>
+            <span className="whitespace-nowrap tabular-nums">{quote ? formatIdr(quote.total_amount) : ""}</span>
           </button>
         </div>
       ) : null}
@@ -399,10 +458,16 @@ export function OrderApp({ token }: { token: string }) {
           onMethod={setPicked}
           bank={bank}
           onBank={setBank}
-          // Shares are paid by QRIS only, so the outlet must have QRIS on as well.
-          splitEnabled={table.split_enabled === true && methods.includes("qris") && isFeatureEnabled(table.features, "guest_split_equal_enabled")}
+          splitEqualEnabled={splitGateOpen && isFeatureEnabled(table.features, "guest_split_equal_enabled")}
+          splitByItemEnabled={splitGateOpen && isFeatureEnabled(table.features, "guest_split_by_item_enabled")}
+          splitMode={splitMode}
+          onSplitMode={setSplitMode}
           splitCount={splitCount}
           onSplitCount={setSplitCount}
+          unitAssignments={unitAssignments}
+          onAssignUnit={(unitKey, personIdx) =>
+            setUnitAssignments((prev) => ({ ...prev, [unitKey]: personIdx }))
+          }
           catalogProducts={data.products}
           onQuickAddPairing={
             isFeatureEnabled(table.features, "cart_pairing_enabled")

@@ -74,6 +74,7 @@ fun StorePairingFormPane(
     onPinChange: (String) -> Unit,
     onTogglePinVisibility: () -> Unit,
     onSubmit: () -> Unit,
+    onToggleManualForm: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val slugError = resolvePairingError(state.storeSlugError)
@@ -159,91 +160,103 @@ fun StorePairingFormPane(
 
         Spacer(Modifier.height(CassyDimens.SpaceMd))
 
+        val showManualIdentityFields = state.isManualFormExpanded ||
+            state.storeSlug.isNotBlank() ||
+            state.email.isNotBlank() ||
+            slugError != null ||
+            emailError != null
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
-            Text(
-                text = stringResource(R.string.or_divider),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = CassyDimens.SpaceMd)
+            CassyTextActionButton(
+                text = if (showManualIdentityFields) {
+                    stringResource(R.string.pairing_btn_toggle_manual_hide)
+                } else {
+                    stringResource(R.string.pairing_btn_toggle_manual_show)
+                },
+                onClick = onToggleManualForm,
+                enabled = !state.isSubmitting
             )
             HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
         }
 
-        Spacer(Modifier.height(CassyDimens.SpaceMd))
+        if (showManualIdentityFields) {
+            Spacer(Modifier.height(CassyDimens.SpaceMd))
 
-        CassyTextField(
-            value = state.storeSlug,
-            onValueChange = onSlugChange,
-            label = stringResource(R.string.store_slug_label),
-            isError = slugError != null,
-            supportingText = slugError ?: stringResource(R.string.auth_store_slug_helper),
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = null,
-                    tint = LightSecondaryInk
-                )
-            },
-            trailingIcon = if (slugError == null && state.isStoreSlugValid) {
-                {
+            CassyTextField(
+                value = state.storeSlug,
+                onValueChange = onSlugChange,
+                label = stringResource(R.string.store_slug_label),
+                isError = slugError != null,
+                supportingText = slugError ?: stringResource(R.string.auth_store_slug_helper),
+                leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = Icons.Rounded.Storefront,
                         contentDescription = null,
-                        tint = statusOkFg(),
-                        modifier = Modifier.size(CassyDimens.IconSizeMd)
+                        tint = LightSecondaryInk
                     )
-                }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Ascii,
-                imeAction = ImeAction.Next
-            ),
-            keyboardActions = KeyboardActions(onNext = { emailFocus.requestFocus() }),
-            modifier = Modifier.defaultMinSize(minHeight = 56.dp)
-        )
+                },
+                trailingIcon = if (slugError == null && state.isStoreSlugValid) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = statusOkFg(),
+                            modifier = Modifier.size(CassyDimens.IconSizeMd)
+                        )
+                    }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { emailFocus.requestFocus() }),
+                modifier = Modifier.defaultMinSize(minHeight = 56.dp)
+            )
 
-        Spacer(Modifier.height(CassyDimens.SpaceMd))
+            Spacer(Modifier.height(CassyDimens.SpaceMd))
 
-        CassyTextField(
-            value = state.email,
-            onValueChange = onEmailChange,
-            label = stringResource(R.string.auth_email_label),
-            isError = emailError != null,
-            supportingText = emailError ?: stringResource(R.string.auth_staff_email_helper),
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Email,
-                    contentDescription = null,
-                    tint = LightSecondaryInk
-                )
-            },
-            trailingIcon = if (emailError == null && state.isEmailValid) {
-                {
+            CassyTextField(
+                value = state.email,
+                onValueChange = onEmailChange,
+                label = stringResource(R.string.auth_email_label),
+                isError = emailError != null,
+                supportingText = emailError ?: stringResource(R.string.auth_staff_email_helper),
+                leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = Icons.Rounded.Email,
                         contentDescription = null,
-                        tint = statusOkFg(),
-                        modifier = Modifier.size(CassyDimens.IconSizeMd)
+                        tint = LightSecondaryInk
                     )
-                }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next
-            ),
-            keyboardActions = KeyboardActions(onNext = { pinFocus.requestFocus() }),
-            modifier = Modifier
-                .defaultMinSize(minHeight = 56.dp)
-                .focusRequester(emailFocus)
-        )
+                },
+                trailingIcon = if (emailError == null && state.isEmailValid) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = statusOkFg(),
+                            modifier = Modifier.size(CassyDimens.IconSizeMd)
+                        )
+                    }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { pinFocus.requestFocus() }),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 56.dp)
+                    .focusRequester(emailFocus)
+            )
+        }
 
         Spacer(Modifier.height(CassyDimens.SpaceMd))
 
@@ -253,45 +266,16 @@ fun StorePairingFormPane(
             stringResource(R.string.auth_pin_helper, state.pin.length)
         }
 
-        CassyTextField(
+        com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
             value = state.pin,
             onValueChange = onPinChange,
             label = stringResource(R.string.auth_pin_label),
-            visualTransformation = if (state.isPinVisible) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
+            visible = state.isPinVisible,
+            onToggleVisibility = onTogglePinVisibility,
             isError = pinError != null,
             supportingText = pinHelper,
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = LightSecondaryInk
-                )
-            },
-            trailingIcon = {
-                IconButton(
-                    onClick = onTogglePinVisibility,
-                    modifier = Modifier.size(CassyDimens.TouchTargetMin)
-                ) {
-                    Icon(
-                        imageVector = if (state.isPinVisible) {
-                            Icons.Rounded.VisibilityOff
-                        } else {
-                            Icons.Rounded.Visibility
-                        },
-                        contentDescription = stringResource(R.string.a11y_toggle_pin_visibility),
-                        tint = LightSecondaryInk
-                    )
-                }
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.NumberPassword,
-                imeAction = ImeAction.Done
-            ),
-            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+            imeAction = ImeAction.Done,
+            onImeAction = onSubmit,
             modifier = Modifier
                 .defaultMinSize(minHeight = 56.dp)
                 .focusRequester(pinFocus)
