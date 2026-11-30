@@ -4,11 +4,30 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: "gradle"
     directory: "/apps/android"
     schedule:
       interval: "weekly"
+    ignore:
+      # Toolchain-coupled: these need AGP 9.x and a newer Kotlin first. Remove the
+      # entries in the same PR that upgrades the Android toolchain.
+      - dependency-name: "org.jetbrains.kotlin*"
+      - dependency-name: "com.android.application"
+      - dependency-name: "com.android.tools.build:gradle"
+      - dependency-name: "com.google.devtools.ksp"
+      - dependency-name: "androidx.compose:compose-bom"
+      - dependency-name: "io.insert-koin*"
+      - dependency-name: "androidx.biometric:biometric"
+    groups:
+      android-minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      actions-minor-patch:
+        update-types: ["minor", "patch"]
