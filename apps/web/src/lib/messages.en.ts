@@ -1,6 +1,12 @@
 import type { Messages } from "./messages.id";
 
 export const en: Messages = {
+  landingTitle: "Food service POS and table ordering",
+  landingGuest: "Scan the QR code at your table with your phone camera to open the menu, order, and check your order status.",
+  landingPartner: "For venue partners",
+  landingQueue: "Order queue",
+  landingPaymentsTitle: "Payments go straight to the venue",
+  landingPayments: "Payments run through the venue's Midtrans account. Cassy charges Rp 0 per transaction. Midtrans fees depend on the venue's account terms.",
   loadingTitle: "Getting the menu ready",
   loadingBody: "One moment while we load the menu for your table.",
   tableMissingTitle: "Table not found",
@@ -100,6 +106,7 @@ export const en: Messages = {
   orderSummary: "Summary",
   legal: "Terms and privacy",
   language: "Bahasa Indonesia",
+  switchLanguage: "switch language to Indonesian",
   skipToContent: "Skip to main content",
   notFoundTitle: "Page not found",
   notFoundBody: "To order, scan the QR code on your table again or ask the staff for help.",

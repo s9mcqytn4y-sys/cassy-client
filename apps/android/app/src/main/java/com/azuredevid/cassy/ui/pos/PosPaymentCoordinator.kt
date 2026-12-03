@@ -332,7 +332,9 @@ internal class PosPaymentCoordinator(
                 it.copy(
                     isSubmittingOrder = false,
                     pendingOrder = updatedOrder,
-                    activeQrisPayment = res.payment
+                    activeQrisPayment = res.payment,
+                    qrisLastCheckedAt = null,
+                    qrisStatusUnavailable = false
                 )
             }
             if (updatedOrder.paymentStatus.equals("paid", ignoreCase = true) ||
@@ -365,18 +367,26 @@ internal class PosPaymentCoordinator(
         onClearCart: (String) -> Unit,
         onEffect: suspend (PosUiEffect) -> Unit
     ) {
-        val order = stateFlow.value.pendingOrder ?: return
-        if (stateFlow.value.activeQrisPayment == null) return
+        val snapshot = stateFlow.value
+        val order = snapshot.pendingOrder ?: return
+        val attempt = snapshot.activeQrisPayment ?: return
+        if (snapshot.isCheckingQrisStatus) return
         stateFlow.update { it.copy(isCheckingQrisStatus = true) }
         posOrderRepository.getOrder(order.id)
             .onSuccess { detail ->
-                stateFlow.update { it.copy(isCheckingQrisStatus = false, pendingOrder = detail.order) }
-                val attemptId = stateFlow.value.activeQrisPayment?.id
+                if (stateFlow.value.activeQrisPayment?.id != attempt.id) return@onSuccess
+                val updatedAttempt = detail.payments.firstOrNull { it.id == attempt.id }
+                stateFlow.update {
+                    it.copy(
+                        isCheckingQrisStatus = false,
+                        pendingOrder = detail.order,
+                        activeQrisPayment = attempt.copy(status = updatedAttempt?.status ?: attempt.status),
+                        qrisLastCheckedAt = System.currentTimeMillis(),
+                        qrisStatusUnavailable = false
+                    )
+                }
                 val paid = detail.order.paymentStatus.equals("paid", ignoreCase = true) ||
-                    detail.payments.any {
-                        it.id == attemptId &&
-                            (it.status.equals("settled", ignoreCase = true) || it.status.equals("paid", ignoreCase = true))
-                    }
+                    updatedAttempt?.status?.lowercase() in setOf("settled", "paid")
                 if (paid) {
                     finalizeQrisSettlement(
                         stateFlow = stateFlow,
@@ -388,7 +398,10 @@ internal class PosPaymentCoordinator(
                 }
             }
             .onFailure {
-                stateFlow.update { it.copy(isCheckingQrisStatus = false) }
+                stateFlow.update {
+                    if (it.activeQrisPayment?.id != attempt.id) it
+                    else it.copy(isCheckingQrisStatus = false, qrisStatusUnavailable = true)
+                }
             }
     }
 

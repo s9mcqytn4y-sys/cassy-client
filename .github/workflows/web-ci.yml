@@ -50,6 +50,8 @@ jobs:
   web-verify-and-build:
     name: Web Lint, Typecheck, Tokens & Standalone Build
     runs-on: ubuntu-latest
+    outputs:
+      playwright-version: ${{ steps.playwright.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -82,6 +84,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Read installed Playwright version
+        id: playwright
+        run: |
+          version=$(pnpm --filter @azuredevid/cassy-web exec node -p 'require("@playwright/test/package.json").version')
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
       - name: Security Dependency Audit (pnpm audit high+)
         run: pnpm audit --prod --audit-level=high
 
@@ -103,9 +111,8 @@ jobs:
     needs: [web-verify-and-build]
     timeout-minutes: 15
     # Browsers and their system libraries ship in the image; installing them with apt took about 25 minutes.
-    # Keep the tag equal to the playwright version in pnpm-lock.yaml.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      image: mcr.microsoft.com/playwright:v${{ needs.web-verify-and-build.outputs.playwright-version }}-noble
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

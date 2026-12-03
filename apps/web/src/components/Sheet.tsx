@@ -17,10 +17,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     if (!dialog) return;
     let mounted = true;
     dialog.showModal();
-    window.history.pushState({ sheet: true }, "");
+    if (window.history.state?.cassySheet !== titleId) {
+      window.history.pushState({ ...window.history.state, cassySheet: titleId }, "");
+    }
     const onPop = () => onCloseRef.current();
     const onDialogClose = () => {
-      if (mounted) onCloseRef.current();
+      if (mounted && !dialog.open) onCloseRef.current();
     };
     window.addEventListener("popstate", onPop);
     dialog.addEventListener("close", onDialogClose);
@@ -44,9 +46,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       window.removeEventListener("popstate", onPop);
       dialog.removeEventListener("close", onDialogClose);
       if (dialog.open) dialog.close();
-      if (window.history.state?.sheet) window.history.back();
+      // React can reopen this dialog before an effect cleanup has settled.
+      queueMicrotask(() => {
+        if (!dialog.open && window.history.state?.cassySheet === titleId) window.history.back();
+      });
     };
-  }, []);
+  }, [titleId]);
 
   return (
     <dialog

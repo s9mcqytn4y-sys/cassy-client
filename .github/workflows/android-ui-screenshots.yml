@@ -1,19 +1,8 @@
 name: Android UI Screenshots & Instrumentation
 
 on:
+  # Visual evidence is collected when needed. Functional checks run in their own workflows.
   workflow_dispatch:
-  push:
-    branches: [main, "feat/**", "fix/**", "chore/**"]
-    paths:
-      - "apps/android/**"
-      - ".github/workflows/android-ui-screenshots.yml"
-      - ".github/scripts/RunAndroidUiScreenshots.sh"
-  pull_request:
-    branches: [main]
-    paths:
-      - "apps/android/**"
-      - ".github/workflows/android-ui-screenshots.yml"
-      - ".github/scripts/RunAndroidUiScreenshots.sh"
 
 permissions:
   contents: read

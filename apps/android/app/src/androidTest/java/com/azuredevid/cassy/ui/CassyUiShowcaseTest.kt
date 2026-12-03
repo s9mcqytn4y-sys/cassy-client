@@ -833,7 +833,8 @@ class CassyUiShowcaseTest {
         captureScreen("PosTables/OpenBillCart", preferFullDisplay = true)
         composeRule.onNodeWithText(context.getString(R.string.order_table_tap_hint)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.order_table_board_title)).assertIsDisplayed()
-        composeRule.onNodeWithText("VIP-01").assertIsDisplayed()
+        composeRule.onNodeWithText("VIP").performClick()
+        composeRule.onNodeWithText("Ruang VIP").assertIsDisplayed()
         captureScreen("PosTables/TableBoardPicker", preferFullDisplay = true)
     }
 

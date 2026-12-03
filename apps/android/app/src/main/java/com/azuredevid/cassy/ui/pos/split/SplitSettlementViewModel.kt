@@ -53,6 +53,8 @@ data class SplitSettlementUiState(
     val cashShareId: String? = null,
     val activeQris: PosPaymentAttempt? = null,
     val qrisShareId: String? = null,
+    val qrisLastCheckedAt: Long? = null,
+    val qrisStatusUnavailable: Boolean = false,
     val lastChangeGiven: Long? = null,
     val message: SplitMessage? = null
 )
@@ -226,7 +228,9 @@ class SplitSettlementViewModel(
                             payingShareId = null,
                             lastChangeGiven = result.payment.changeGivenAmount ?: it.lastChangeGiven,
                             activeQris = if (isQris) result.payment else null,
-                            qrisShareId = if (isQris) shareId else null
+                            qrisShareId = if (isQris) shareId else null,
+                            qrisLastCheckedAt = null,
+                            qrisStatusUnavailable = false
                         )
                     }
                     if (isQris) startQrisPoll(bill.order.id)
@@ -253,14 +257,21 @@ class SplitSettlementViewModel(
                         bill = bill,
                         stage = if (initial && undivided) SplitStage.CHOOSE_PLAN else SplitStage.SETTLE,
                         activeQris = if (qrisSettled) null else it.activeQris,
-                        qrisShareId = if (qrisSettled) null else it.qrisShareId
+                        qrisShareId = if (qrisSettled) null else it.qrisShareId,
+                        qrisLastCheckedAt = if (it.activeQris != null) System.currentTimeMillis() else it.qrisLastCheckedAt,
+                        qrisStatusUnavailable = false
                     )
                 }
                 if (bill.isFullyPaid) _effects.tryEmit(SplitSettlementEffect.BillSettled(bill.order))
             },
             onFailure = { err ->
                 _uiState.update {
-                    it.copy(isBusy = false, stage = if (it.stage == SplitStage.LOADING) SplitStage.SETTLE else it.stage, message = err.toMessage(R.string.split_error_load))
+                    it.copy(
+                        isBusy = false,
+                        stage = if (it.stage == SplitStage.LOADING) SplitStage.SETTLE else it.stage,
+                        message = err.toMessage(R.string.split_error_load),
+                        qrisStatusUnavailable = it.activeQris != null
+                    )
                 }
             }
         )

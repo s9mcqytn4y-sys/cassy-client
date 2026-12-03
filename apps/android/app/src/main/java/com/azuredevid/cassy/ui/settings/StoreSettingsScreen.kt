@@ -344,12 +344,13 @@ fun StoreSettingsScreen(
             onSelectPairedDevice = printerViewModel::selectPairedDevice,
             onRefreshBluetooth = printerViewModel::refreshBluetoothDevices,
             onRequestBluetoothPermission = {
-                val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    bluetoothPermissionLauncher.launch(
+                        arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                    )
                 } else {
-                    arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.ACCESS_FINE_LOCATION)
+                    printerViewModel.refreshBluetoothDevices()
                 }
-                bluetoothPermissionLauncher.launch(permissions)
             },
             onOpenBluetoothSettings = {
                 runCatching {

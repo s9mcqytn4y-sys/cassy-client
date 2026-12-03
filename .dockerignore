@@ -21,3 +21,4 @@ screenshots
 *.jks
 *.keystore
 .env*
+**/.env*

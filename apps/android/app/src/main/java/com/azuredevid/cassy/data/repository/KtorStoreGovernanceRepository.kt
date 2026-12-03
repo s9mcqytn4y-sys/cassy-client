@@ -66,7 +66,8 @@ class KtorStoreGovernanceRepository(
                 serverKey = input.serverKey.trim(),
                 isEnabled = input.isEnabled,
                 fallbackStaticQrisEnabled = input.fallbackStaticQrisEnabled,
-                verifyLive = input.verifyLive
+                verifyLive = input.verifyLive,
+                signatureSecretKey = input.signatureSecretKey
             )
 
             val response: HttpResponse = httpClient.put("$baseUrl/api/v1/store/payment-credentials") {
@@ -221,7 +222,8 @@ class KtorStoreGovernanceRepository(
         isEnabled = isEnabled,
         fallbackStaticQrisEnabled = fallbackStaticQrisEnabled,
         validationStatus = validationStatus,
-        lastVerifiedAt = lastVerifiedAt
+        connectionVerifiedAt = connectionVerifiedAt,
+        webhookVerifiedAt = webhookVerifiedAt
     )
 
     private fun StoreCMSConfigDto.toDomain(): StoreCMSConfig = StoreCMSConfig(

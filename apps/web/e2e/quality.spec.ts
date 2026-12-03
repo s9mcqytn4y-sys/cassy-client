@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
-import { json, mockCheckout, mockStore } from "./mocks";
+import { CATALOG, json, mockCheckout, mockStore } from "./mocks";
 
 async function expectNoSeriousViolations(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -20,17 +20,46 @@ async function openCart(page: Page) {
   await expect(page.getByRole("dialog")).toContainText("Rp 28.750");
 }
 
+async function payCart(page: Page) {
+  await page.getByLabel("Nama pemesan").fill("Rani");
+  await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+}
+
 test.describe("axe", () => {
   test("menu", async ({ page }) => {
     await mockStore(page);
+    await page.route("**/api/v1/public/stores/senja/catalog", (route) =>
+      route.fulfill(json({
+        ...CATALOG,
+        categories: [...CATALOG.categories, { id: "tea", name: "Teh" }],
+        products: [
+          ...CATALOG.products.map((product) =>
+            product.id === "croissant" ? { ...product, badge_label: "Favorit" } : product
+          ),
+          {
+            ...CATALOG.products[0],
+            id: "tea",
+            category_id: "tea",
+            name: "Teh Melati",
+            image_url: null,
+            badge_label: "Pilihan Gerai"
+          }
+        ]
+      }))
+    );
     await page.goto("/order/T1");
     await expect(page.getByRole("heading", { level: 1, name: "Kopi Senja" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Croissant.*Favorit/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Teh Melati.*Pilihan Gerai/ })).toBeVisible();
     await expectNoSeriousViolations(page);
+    const { violations } = await new AxeBuilder({ page }).withRules(["label-content-name-mismatch"]).analyze();
+    expect(violations).toEqual([]);
   });
 
   test("keranjang", async ({ page }) => {
     await mockStore(page);
     await openCart(page);
+    await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1");
     await expectNoSeriousViolations(page);
   });
 
@@ -38,7 +67,7 @@ test.describe("axe", () => {
     await mockStore(page);
     await mockCheckout(page);
     await openCart(page);
-    await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+    await payCart(page);
     await expect(page.getByRole("heading", { name: "Pindai QRIS" })).toBeVisible();
     await expectNoSeriousViolations(page);
   });
@@ -173,7 +202,7 @@ test.describe("reflow pada lebar 320 px", () => {
     await expect(page.getByRole("dialog")).toContainText("Rp 28.750");
     await expectNoHorizontalScroll(page);
 
-    await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+    await payCart(page);
     await expect(page.getByRole("heading", { name: "Pindai QRIS" })).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
@@ -188,7 +217,7 @@ test.describe("kartu QR pada layar 360 x 640", () => {
     await page.goto("/order/T1");
     await page.getByRole("button", { name: "Tambah Croissant" }).click();
     await page.getByRole("button", { name: /Lihat keranjang/ }).click();
-    await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+    await payCart(page);
     await expect(page.getByRole("heading", { name: "Pindai QRIS" })).toBeVisible();
     await expect(page.getByText("Rp 28.750", { exact: true })).toBeInViewport({ ratio: 1 });
     await expect(page.getByText(/Bayar sebelum/)).toBeInViewport({ ratio: 1 });
@@ -200,7 +229,7 @@ test.describe("security boundary TB-5 (client hygiene)", () => {
     await mockStore(page);
     await mockCheckout(page);
     await openCart(page);
-    await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
+    await payCart(page);
     await expect(page.getByRole("heading", { name: "Pindai QRIS" })).toBeVisible();
 
     const dumped = await page.evaluate(() => JSON.stringify(window.localStorage));

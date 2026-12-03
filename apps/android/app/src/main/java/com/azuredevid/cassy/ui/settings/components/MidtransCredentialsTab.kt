@@ -58,9 +58,6 @@ fun MidtransCredentialsTab(
         verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceLg)
     ) {
         CassyCard {
-            val statusLabel = state.validationStatus.ifBlank {
-                stringResource(R.string.midtrans_status_unverified)
-            }
             CassySectionHeader(
                 title = stringResource(R.string.midtrans_env_title),
                 subtitle = stringResource(
@@ -85,15 +82,31 @@ fun MidtransCredentialsTab(
             )
             Spacer(Modifier.height(CassyDimens.SpaceSm))
             Text(
-                text = stringResource(R.string.midtrans_status_badge, statusLabel),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant
+                text = stringResource(R.string.midtrans_saved_progress),
+                style = MaterialTheme.typography.labelMedium
             )
-            state.lastVerifiedAt?.takeIf { it.isNotBlank() }?.let { timestamp ->
+            val hasKey = state.hasStoredServerKey && state.serverKeyMasked != "REVOKED"
+            OnboardingStep(R.string.midtrans_step_credentials, hasKey)
+            OnboardingStep(R.string.midtrans_step_connection, hasKey && state.connectionVerifiedAt != null)
+            OnboardingStep(R.string.midtrans_step_webhook, hasKey && state.webhookVerifiedAt != null)
+            val nextStep = when {
+                !hasKey -> R.string.midtrans_next_save
+                state.connectionVerifiedAt == null -> R.string.midtrans_next_verify
+                state.webhookVerifiedAt == null -> R.string.midtrans_next_webhook
+                else -> null
+            }
+            nextStep?.let {
                 Text(
-                    text = stringResource(R.string.midtrans_last_verified, timestamp),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(it),
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
+                )
+            }
+            if (hasKey) {
+                CassyTextActionButton(
+                    text = stringResource(R.string.midtrans_refresh_evidence),
+                    onClick = { onEvent(StoreSettingsUiEvent.RefreshMidtransEvidence) },
+                    enabled = !state.isRefreshingMidtransEvidence && !state.isSavingMidtrans && !state.isVerifyingMidtrans
                 )
             }
             Spacer(Modifier.height(CassyDimens.SpaceXs))
@@ -164,6 +177,19 @@ fun MidtransCredentialsTab(
                     }
                 )
 
+                val signatureTooLong = state.signatureSecretKey.trim().length > 512
+                CassyTextField(
+                    value = state.signatureSecretKey,
+                    onValueChange = { onEvent(StoreSettingsUiEvent.UpdateSignatureSecretKey(it)) },
+                    label = stringResource(R.string.midtrans_signature_secret_label),
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = signatureTooLong,
+                    supportingText = stringResource(
+                        if (signatureTooLong) R.string.midtrans_signature_secret_error
+                        else R.string.midtrans_signature_secret_help
+                    )
+                )
+
                 HorizontalDivider(color = colors.outline)
 
                 com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
@@ -203,7 +229,7 @@ fun MidtransCredentialsTab(
         }
 
         val formReady = state.canSubmitMidtransForm
-        val busy = state.isSavingMidtrans || state.isVerifyingMidtrans
+        val busy = state.isSavingMidtrans || state.isVerifyingMidtrans || state.isRefreshingMidtransEvidence
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -227,4 +253,13 @@ fun MidtransCredentialsTab(
             )
         }
     }
+}
+
+@Composable
+private fun OnboardingStep(title: Int, done: Boolean) {
+    val status = stringResource(if (done) R.string.midtrans_step_done else R.string.midtrans_step_pending)
+    Text(
+        text = stringResource(R.string.midtrans_step_format, stringResource(title), status),
+        style = MaterialTheme.typography.bodyMedium
+    )
 }

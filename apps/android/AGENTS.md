@@ -22,7 +22,7 @@ One module, strict layers per feature: `ui` (Compose + ViewModel) -> `domain` (m
 ```
 
 ## Testing & Screenshot Policy
-- Local 8 GB RAM host: run Gradle with `--no-daemon --max-workers=2`; offload Compose UI instrumentation and screenshot captures (`CassyUiShowcaseTest`) to GitHub Actions KVM (`android-ui-screenshots.yml`, detail di `docs/TestingAndCiGuide.md`).
+- Local 8 GB RAM host: run Gradle with `--no-daemon --max-workers=2`. Use the manual GitHub Actions KVM workflow `android-ui-screenshots.yml` for Compose UI showcase evidence (`CassyUiShowcaseTest`). See `docs/TestingAndCiGuide.md`.
 - Never stage or commit `screenshots/`, `.agents/`, `docs/android-adb/`, or `tools/`.
 
 ## Headless Emulator Test Workflow

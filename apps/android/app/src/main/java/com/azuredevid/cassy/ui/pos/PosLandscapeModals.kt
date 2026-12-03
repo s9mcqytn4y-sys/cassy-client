@@ -103,6 +103,8 @@ internal fun BoxScope.PosLandscapeModals(
             payment = activeQris,
             rupiahFormat = rupiahFormat,
             isCheckingStatus = posState.isCheckingQrisStatus,
+            lastCheckedAt = posState.qrisLastCheckedAt,
+            statusUnavailable = posState.qrisStatusUnavailable,
             onCheckStatus = { posViewModel.refreshQrisStatus() },
             onDismiss = { posViewModel.dismissQrisModal() }
         )
@@ -175,6 +177,8 @@ internal fun BoxScope.PosLandscapeModals(
             payment = splitQris,
             rupiahFormat = rupiahFormat,
             isCheckingStatus = splitState.isBusy,
+            lastCheckedAt = splitState.qrisLastCheckedAt,
+            statusUnavailable = splitState.qrisStatusUnavailable,
             onCheckStatus = { splitViewModel.checkQrisStatus() },
             onDismiss = { splitViewModel.dismissQris() }
         )

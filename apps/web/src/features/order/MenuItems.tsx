@@ -67,9 +67,11 @@ function Meta({
 export function ProductCard({ product, canOrder, onOpen, onQuickAdd, eager = false }: ItemProps) {
   const { t } = useLocale();
   const item = useItem(product, canOrder);
+  const badge = !item.soldOut ? product.badge_label : null;
+  const details = `${t.details} ${product.name}`;
   return (
     <li className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-subtle bg-surface motion-safe:transition-shadow hover:shadow-sm">
-      <button type="button" aria-label={`${t.details} ${product.name}`} onClick={onOpen} className={`relative block w-full ${item.soldOut ? "opacity-50 grayscale" : ""}`}>
+      <button type="button" aria-label={badge ? `${details}, ${badge}` : details} onClick={onOpen} className={`relative block w-full ${item.soldOut ? "opacity-50 grayscale" : ""}`}>
         {product.image_url ? (
           <ProductImage src={product.image_url} alt="" width={320} height={320} eager={eager} className="aspect-square w-full" />
         ) : (
@@ -77,9 +79,9 @@ export function ProductCard({ product, canOrder, onOpen, onQuickAdd, eager = fal
             <UtensilsCrossed size={40} strokeWidth={1.5} />
           </span>
         )}
-        {product.badge_label && !item.soldOut ? (
+        {badge ? (
           <span className="absolute left-2.5 top-2.5 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-brand-fg shadow-sm">
-            {product.badge_label}
+            {badge}
           </span>
         ) : null}
       </button>
@@ -98,11 +100,10 @@ export function ProductCard({ product, canOrder, onOpen, onQuickAdd, eager = fal
 
 /** Text row for sections without photos, so the menu reads as a list instead of a wall of placeholders. */
 export function ProductRow({ product, canOrder, onOpen, onQuickAdd }: ItemProps) {
-  const { t } = useLocale();
   const item = useItem(product, canOrder);
   return (
     <li className="flex items-center gap-3 py-3">
-      <button type="button" aria-label={`${t.details} ${product.name}`} onClick={onOpen} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
         <span className="flex flex-wrap items-center gap-1.5 text-[0.9375rem] font-semibold leading-snug">
           <span>{product.name}</span>
           {product.badge_label && !item.soldOut ? (

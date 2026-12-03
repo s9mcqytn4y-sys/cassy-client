@@ -45,6 +45,8 @@ data class PosUiState(
     val pendingOrderIdempotencyKey: String? = null,
     val activeQrisPayment: PosPaymentAttempt? = null,
     val isCheckingQrisStatus: Boolean = false,
+    val qrisLastCheckedAt: Long? = null,
+    val qrisStatusUnavailable: Boolean = false,
     // Open bill (tab) on a table picked from the board; a null tableId keeps the free-text table flow.
     val tables: List<PosTable> = emptyList(),
     val isLoadingTables: Boolean = false,

@@ -1,4 +1,10 @@
 export const id = {
+  landingTitle: "Kasir F&B dan pesan dari meja",
+  landingGuest: "Pindai kode QR di meja dengan kamera ponsel untuk membuka menu gerai, memesan, dan melihat status pesanan.",
+  landingPartner: "Untuk mitra gerai",
+  landingQueue: "Layar antrean",
+  landingPaymentsTitle: "Pembayaran langsung ke gerai",
+  landingPayments: "Pembayaran diproses oleh akun Midtrans milik gerai. Cassy mengenakan komisi transaksi Rp 0. Biaya Midtrans mengikuti ketentuan akun gerai.",
   loadingTitle: "Menyiapkan menu",
   loadingBody: "Sebentar, kami memuat menu meja Anda.",
   tableMissingTitle: "Meja tidak ditemukan",
@@ -98,6 +104,7 @@ export const id = {
   orderSummary: "Ringkasan",
   legal: "Ketentuan dan privasi",
   language: "English",
+  switchLanguage: "ganti bahasa ke Inggris",
   skipToContent: "Lewati ke konten utama",
   notFoundTitle: "Halaman tidak ditemukan",
   notFoundBody: "Untuk memesan, pindai ulang kode QR di meja Anda atau minta bantuan staf gerai.",

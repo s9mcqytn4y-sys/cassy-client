@@ -24,7 +24,8 @@ test("layar antrean memakai token dari tautan dan memisahkan nomor siap", async 
         orders: [
           { queue_number: "A012", status: "queued", updated_at: "2026-11-19T08:00:00Z" },
           { queue_number: "A013", status: "preparing", updated_at: "2026-11-19T08:01:00Z" },
-          { queue_number: "A010", status: "ready", updated_at: "2026-11-19T07:58:00Z" }
+          { queue_number: "A010", status: "ready", updated_at: "2026-11-19T07:58:00Z" },
+          { queue_number: "A009", status: "ready", updated_at: "2026-11-19T07:57:00Z" }
         ]
       })
     );
@@ -37,7 +38,8 @@ test("layar antrean memakai token dari tautan dan memisahkan nomor siap", async 
   expect(auth).toBe(`Display ${TOKEN}`);
   // The token leaves the address bar once it is stored.
   expect(page.url()).not.toContain("#t=");
-  await expect(page.getByRole("region", { name: "Siap diambil" }).getByText("A010")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Baru dipanggil" }).getByText("A010")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Siap diambil" }).getByText("A009")).toBeVisible();
   await expect(page.getByRole("region", { name: "Sedang disiapkan" }).getByText("A013")).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);

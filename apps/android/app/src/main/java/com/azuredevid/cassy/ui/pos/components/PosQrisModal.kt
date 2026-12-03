@@ -54,6 +54,8 @@ fun PosQrisModal(
     payment: PosPaymentAttempt,
     rupiahFormat: NumberFormat,
     isCheckingStatus: Boolean,
+    lastCheckedAt: Long?,
+    statusUnavailable: Boolean,
     onCheckStatus: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -76,8 +78,10 @@ fun PosQrisModal(
             nowMs = System.currentTimeMillis()
         }
     }
-    val remainingSec = expiresEpochMs?.let { ((it - nowMs) / 1000L).coerceAtLeast(0L) }
-    val isExpired = remainingSec != null && remainingSec == 0L
+    val remainingSec = expiresEpochMs?.let { ((it - nowMs).coerceAtLeast(0L) + 999L) / 1_000L }
+    val isExpired = payment.status.equals("expired", ignoreCase = true) || remainingSec == 0L
+    val isRejected = payment.status.lowercase() in setOf("failed", "cancelled")
+    val showQr = !isExpired && !isRejected
 
     CassyModalDialog(
         title = stringResource(R.string.modal_qris_title),
@@ -91,12 +95,12 @@ fun PosQrisModal(
         onDismissRequest = onDismiss,
         footer = {
             CassySecondaryButton(
-                text = stringResource(R.string.btn_cancel_qris),
+                text = stringResource(R.string.qris_close),
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f)
             )
             CassyPrimaryButton(
-                text = stringResource(R.string.btn_force_sync),
+                text = stringResource(R.string.qris_check_now),
                 onClick = onCheckStatus,
                 loading = isCheckingStatus,
                 modifier = Modifier.weight(1f)
@@ -116,7 +120,7 @@ fun PosQrisModal(
             )
 
             // QR codes must always sit on a high-contrast white quiet zone for camera scanners.
-            Surface(
+            if (showQr) Surface(
                 shape = RoundedCornerShape(CassyDimens.RadiusCard),
                 color = Color.White,
                 tonalElevation = 2.dp
@@ -140,7 +144,7 @@ fun PosQrisModal(
                 }
             }
 
-            Text(
+            if (showQr) Text(
                 text = stringResource(R.string.qris_payment_instructions),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -179,14 +183,40 @@ fun PosQrisModal(
                 horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
             ) {
                 CassyStatusBadge(
-                    text = if (isCheckingStatus) {
-                        stringResource(R.string.qris_syncing_status)
-                    } else {
-                        stringResource(R.string.qris_waiting_status)
-                    },
+                    text = stringResource(
+                        when {
+                            isCheckingStatus -> R.string.qris_syncing_status
+                            statusUnavailable -> R.string.qris_status_unavailable
+                            isExpired -> R.string.qris_expired_badge
+                            isRejected -> R.string.qris_status_rejected
+                            else -> R.string.qris_waiting_status
+                        }
+                    ),
                     tone = if (isCheckingStatus) CassyToastTone.INFO else CassyToastTone.WARNING
                 )
             }
+            lastCheckedAt?.let { checkedAt ->
+                val time = remember(checkedAt) {
+                    DateTimeFormatter.ofPattern("HH:mm:ss")
+                        .withZone(ZoneId.systemDefault())
+                        .format(Instant.ofEpochMilli(checkedAt))
+                }
+                Text(
+                    text = stringResource(R.string.qris_last_checked_at, time),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Text(
+                text = stringResource(
+                    when {
+                        statusUnavailable -> R.string.qris_next_connection
+                        !showQr -> R.string.qris_next_terminal
+                        else -> R.string.qris_next_pending
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
