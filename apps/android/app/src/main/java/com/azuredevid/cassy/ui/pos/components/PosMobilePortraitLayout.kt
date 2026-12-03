@@ -54,6 +54,7 @@ import com.azuredevid.cassy.data.model.CatalogProduct
 import com.azuredevid.cassy.data.model.OrderQuote
 import com.azuredevid.cassy.domain.model.Shift
 import com.azuredevid.cassy.ui.designsystem.CassyDimens
+import com.azuredevid.cassy.ui.designsystem.cassyPopOnChange
 import com.azuredevid.cassy.ui.designsystem.CassyPrimaryButton
 import com.azuredevid.cassy.ui.designsystem.CassySecondaryButton
 import com.azuredevid.cassy.ui.designsystem.CassyStatusBadge
@@ -98,12 +99,14 @@ fun PosMobilePortraitLayout(
     onIncreaseQuantity: (CartItem) -> Unit,
     onDecreaseQuantity: (CartItem) -> Unit,
     quote: OrderQuote?,
+    isOffline: Boolean = false,
     quoteError: String?,
     rupiahFormat: NumberFormat,
     onOpenDrawerKick: () -> Unit,
     onSendToKitchen: () -> Unit,
     onOpenCashModal: () -> Unit,
     onOpenQrisModal: () -> Unit,
+    onOpenEdcModal: () -> Unit,
     failoverWarning: String?,
     onReprintStations: () -> Unit,
     tables: List<PosTable> = emptyList(),
@@ -314,7 +317,8 @@ fun PosMobilePortraitLayout(
                             ),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.cassyPopOnChange(totalItems)
                         )
                     }
                     CassyPrimaryButton(
@@ -399,6 +403,7 @@ fun PosMobilePortraitLayout(
                     onIncreaseQuantity = onIncreaseQuantity,
                     onDecreaseQuantity = onDecreaseQuantity,
                     quote = quote,
+                    isOffline = isOffline,
                     quoteError = quoteError,
                     rupiahFormat = rupiahFormat,
                     onOpenDrawerKick = onOpenDrawerKick,
@@ -413,6 +418,10 @@ fun PosMobilePortraitLayout(
                     onOpenQrisModal = {
                         showCartSheet = false
                         onOpenQrisModal()
+                    },
+                    onOpenEdcModal = {
+                        showCartSheet = false
+                        onOpenEdcModal()
                     },
                     failoverWarning = failoverWarning,
                     onReprintStations = onReprintStations,

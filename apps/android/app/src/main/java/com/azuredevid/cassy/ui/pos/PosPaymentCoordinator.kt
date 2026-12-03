@@ -12,6 +12,7 @@ import com.azuredevid.cassy.domain.model.CreatePosOrderItemInput
 import com.azuredevid.cassy.domain.model.InitiatePosPaymentInput
 import com.azuredevid.cassy.domain.model.PosOrder
 import com.azuredevid.cassy.domain.repository.PosOrderRepository
+import com.azuredevid.cassy.domain.repository.PrinterConfig
 import com.azuredevid.cassy.domain.repository.PrinterSettingsRepository
 import com.azuredevid.cassy.ui.designsystem.UiText
 import com.azuredevid.cassy.ui.designsystem.toUiText
@@ -94,8 +95,13 @@ internal class PosPaymentCoordinator(
         tenderedAmount: Long,
         drawerId: String?,
         onClearCart: (String) -> Unit,
-        onEffect: suspend (PosUiEffect) -> Unit
+        onEffect: suspend (PosUiEffect) -> Unit,
+        // Non-null settles by EDC (card on the store's own terminal) instead of cash: no tendered amount, no change.
+        edcReference: String? = null
     ) {
+        val isEdc = edcReference != null
+        val paymentLabel = if (isEdc) "EDC" else "TUNAI"
+        val failedMessage = if (isEdc) R.string.pos_msg_edc_failed else R.string.pos_msg_cash_failed
         stateFlow.update { it.copy(isSubmittingOrder = true, settlementError = null) }
         val order = ensureOrderCreated(stateFlow, snapshot, quote).getOrElse { err ->
             val isOfflineNetwork = err is java.io.IOException ||
@@ -159,10 +165,11 @@ internal class PosPaymentCoordinator(
             InitiatePosPaymentInput(
                 orderId = order.id,
                 idempotencyKey = UUID.randomUUID().toString(),
-                method = "cash",
-                cashTenderedAmount = tenderedAmount,
+                method = if (isEdc) "edc" else "cash",
+                cashTenderedAmount = tenderedAmount.takeUnless { isEdc },
                 drawerId = drawerId,
-                splitId = stateFlow.value.pendingSplitId
+                splitId = stateFlow.value.pendingSplitId,
+                reconciliationRef = edcReference
             )
         ).onSuccess { res ->
             val settledOrder = res.order ?: order
@@ -174,21 +181,28 @@ internal class PosPaymentCoordinator(
             if (!settlesWholeBill(stateFlow.value, settledOrder)) {
                 advanceToNextSplit(
                     stateFlow = stateFlow,
-                    paymentLabel = "TUNAI",
-                    cashTenderedIdr = res.payment.cashTenderedAmount ?: tenderedAmount,
+                    paymentLabel = paymentLabel,
+                    cashTenderedIdr = if (isEdc) null else res.payment.cashTenderedAmount ?: tenderedAmount,
                     changeIdr = res.payment.changeGivenAmount,
                     onEffect = onEffect
                 )
                 return@onSuccess
             }
+            printLastShareReceipt(
+                snapshot = stateFlow.value,
+                paymentLabel = paymentLabel,
+                cashTenderedIdr = if (isEdc) null else res.payment.cashTenderedAmount ?: tenderedAmount,
+                changeIdr = res.payment.changeGivenAmount,
+                config = config
+            )
             val hasFailover = printDispatcher.dispatchReceiptsAndKitchenTickets(
                 state = snapshot,
                 order = settledOrder,
                 cartSnapshot = snapshot.cart,
                 tableLabel = printDispatcher.resolveTableLabel(snapshot),
-                paymentLabel = "TUNAI",
-                cashTenderedIdr = res.payment.cashTenderedAmount ?: tenderedAmount,
-                changeIdr = res.payment.changeGivenAmount ?: (tenderedAmount - settledOrder.totalAmount).coerceAtLeast(0L),
+                paymentLabel = paymentLabel,
+                cashTenderedIdr = if (isEdc) null else res.payment.cashTenderedAmount ?: tenderedAmount,
+                changeIdr = if (isEdc) null else res.payment.changeGivenAmount ?: (tenderedAmount - settledOrder.totalAmount).coerceAtLeast(0L),
                 roundingIdr = res.payment.roundingAmount ?: 0L,
                 config = config,
                 roundNumber = snapshot.dineInRound
@@ -206,10 +220,10 @@ internal class PosPaymentCoordinator(
             stateFlow.update {
                 it.copy(
                     isSubmittingOrder = false,
-                    settlementError = err.toUiText(R.string.pos_msg_cash_failed)
+                    settlementError = err.toUiText(failedMessage)
                 )
             }
-            onEffect(PosUiEffect.ShowToast(err.toUiText(R.string.pos_msg_cash_failed)))
+            onEffect(PosUiEffect.ShowToast(err.toUiText(failedMessage)))
         }
     }
 
@@ -423,6 +437,7 @@ internal class PosPaymentCoordinator(
         }
         val snapshot = stateFlow.value
         val config = printerSettings.getConfig()
+        printLastShareReceipt(snapshot, paymentLabel = "QRIS", cashTenderedIdr = null, changeIdr = null, config = config)
         val hasFailover = printDispatcher.dispatchReceiptsAndKitchenTickets(
             state = snapshot,
             order = order,
@@ -443,6 +458,21 @@ internal class PosPaymentCoordinator(
         soundPlayer?.play(CassyAudioCue.ORDER_PAID)
         onEffect(PosUiEffect.QrisPaymentCompleted(orderNo))
         onEffect(PosUiEffect.ShowToast(UiText.res(R.string.pos_msg_qris_paid, orderNo)))
+    }
+
+    /**
+     * The share that settles a split bill gets its own receipt too (OPS-04, S5-Q1), then the full receipt.
+     * No-op when the bill was not split.
+     */
+    private suspend fun printLastShareReceipt(
+        snapshot: PosUiState,
+        paymentLabel: String,
+        cashTenderedIdr: Long?,
+        changeIdr: Long?,
+        config: PrinterConfig
+    ) {
+        val share = snapshot.selectedSplit ?: return
+        printDispatcher.printShareReceipt(snapshot, share, paymentLabel, cashTenderedIdr, changeIdr, config)
     }
 
     private fun settlesWholeBill(state: PosUiState, order: PosOrder): Boolean {
@@ -475,6 +505,7 @@ internal class PosPaymentCoordinator(
                 tabSplits = splits,
                 pendingSplitId = splits.firstOrNull { split -> !split.isPaid }?.id,
                 showCashModal = false,
+                showEdcModal = false,
                 isSubmittingOrder = false,
                 activeQrisPayment = null,
                 isCheckingQrisStatus = false,

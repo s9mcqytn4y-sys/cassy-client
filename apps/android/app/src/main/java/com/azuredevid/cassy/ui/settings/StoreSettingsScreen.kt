@@ -1,5 +1,6 @@
 package com.azuredevid.cassy.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -7,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +24,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -34,15 +34,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.azuredevid.cassy.BuildConfig
 import com.azuredevid.cassy.R
 import com.azuredevid.cassy.ui.designsystem.CassyDimens
-import com.azuredevid.cassy.ui.designsystem.CassyEmptyState
 import com.azuredevid.cassy.ui.designsystem.CassyShimmerBox
 import com.azuredevid.cassy.ui.designsystem.CassySnackbarHost
 import com.azuredevid.cassy.ui.designsystem.CassyStatusBadge
@@ -71,7 +71,8 @@ fun StoreSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val printerState by printerViewModel.uiState.collectAsStateWithLifecycle()
-    val printerTabOpen = state.selectedTabIndex == 3
+    // Staff without store settings rights only get the printer view (status and test print).
+    val printerTabOpen = !state.hasManageAccess || state.selectedTabIndex == 3
     val displayState by displayViewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(state.selectedTabIndex == 4, state.hasManageAccess) {
         if (state.selectedTabIndex == 4 && state.hasManageAccess) displayViewModel.load()
@@ -139,6 +140,19 @@ fun StoreSettingsScreen(
                     }
                 },
                 actions = {
+                    // Account deletion is a web flow (FL-Q9) so it works the same with or without the app.
+                    if (state.staffRoleLabel.equals("owner", ignoreCase = true)) {
+                        val uriHandler = LocalUriHandler.current
+                        TextButton(
+                            onClick = { uriHandler.openUri(BuildConfig.PUBLIC_WEB_URL + "/hapus-akun") },
+                            modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_delete_store_account),
+                                color = colors.error
+                            )
+                        }
+                    }
                     CassyStatusBadge(
                         text = stringResource(
                             if (state.hasManageAccess) {
@@ -171,7 +185,7 @@ fun StoreSettingsScreen(
                 stringResource(R.string.settings_tab_features)
             )
 
-            androidx.compose.foundation.layout.BoxWithConstraints(
+            if (state.hasManageAccess) androidx.compose.foundation.layout.BoxWithConstraints(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val isWide = maxWidth >= CassyDimens.SplitPaneBreakpoint
@@ -250,26 +264,26 @@ fun StoreSettingsScreen(
                         )
                     }
                 }
+            } else if (!state.hasManageAccess) {
+                PrinterSettingsTab(
+                    state = printerState,
+                    onAdd = printerViewModel::openNew,
+                    onEdit = printerViewModel::openEdit,
+                    onTest = printerViewModel::test,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
                 when (state.selectedTabIndex) {
-                    0 -> if (state.hasManageAccess) {
-                        MidtransCredentialsTab(
-                            state = state,
-                            onEvent = viewModel::onEvent,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        RestrictedAccessNotice(modifier = Modifier.fillMaxSize())
-                    }
-                    1 -> if (state.hasManageAccess) {
-                        StoreBrandCmsTab(
-                            state = state,
-                            onEvent = viewModel::onEvent,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        RestrictedAccessNotice(modifier = Modifier.fillMaxSize())
-                    }
+                    0 -> MidtransCredentialsTab(
+                        state = state,
+                        onEvent = viewModel::onEvent,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    1 -> StoreBrandCmsTab(
+                        state = state,
+                        onEvent = viewModel::onEvent,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     2 -> StoreServiceModeTab(
                         state = state,
                         onEvent = viewModel::onEvent,
@@ -360,20 +374,6 @@ fun StoreSettingsScreen(
             onPaper = printerViewModel::setPaperWidth,
             onSave = printerViewModel::save,
             onDismiss = printerViewModel::dismissEditor
-        )
-    }
-}
-
-@Composable
-private fun RestrictedAccessNotice(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.padding(CassyDimens.SpaceXl),
-        contentAlignment = Alignment.Center
-    ) {
-        CassyEmptyState(
-            icon = Icons.Rounded.Lock,
-            title = stringResource(R.string.settings_access_denied_title),
-            subtitle = stringResource(R.string.settings_access_denied_body)
         )
     }
 }

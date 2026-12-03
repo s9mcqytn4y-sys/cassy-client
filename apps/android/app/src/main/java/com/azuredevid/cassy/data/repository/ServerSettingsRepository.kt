@@ -1,5 +1,9 @@
 package com.azuredevid.cassy.data.repository
 
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
+import androidx.datastore.preferences.core.emptyPreferences
+import com.azuredevid.cassy.core.coroutines.runCatchingCancellable
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.SharedPreferencesMigration
@@ -65,7 +69,7 @@ class DataStoreServerSettingsRepository(
 
     init {
         scope.launch {
-            dataStore.data.collect { prefs ->
+            dataStore.data.catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }.collect { prefs ->
                 val stored = prefs[KEY_BASE_URL_PREF]
                 if (!stored.isNullOrBlank()) {
                     _baseUrlFlow.value = normalizeBaseUrl(stored)
@@ -143,7 +147,7 @@ class DataStoreServerSettingsRepository(
         private val KEY_TV_DISPLAY_TOKEN_PREF = stringPreferencesKey("tv_display_token")
 
         private fun readInitialSeed(context: Context): String {
-            return runCatching {
+            return runCatchingCancellable {
                 val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
                 val raw = legacyPrefs.getString(KEY_BASE_URL, null)
                 if (!raw.isNullOrBlank()) normalizeBaseUrl(raw) else normalizeBaseUrl(BuildConfig.BASE_API_URL)

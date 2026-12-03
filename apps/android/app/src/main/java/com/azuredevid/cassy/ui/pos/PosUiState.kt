@@ -30,6 +30,8 @@ data class PosUiState(
     val quote: OrderQuote? = null,
     val isQuoting: Boolean = false,
     val quoteError: UiText? = null,
+    /** Server unreachable: cash only, quotes are the device estimate (S4-Q2). */
+    val isOffline: Boolean = false,
     val storeName: String = "",
     val cashierName: String = "",
     val audioCueMuted: Boolean = false,
@@ -39,6 +41,7 @@ data class PosUiState(
     val isSubmittingOrder: Boolean = false,
     val settlementError: UiText? = null,
     val showCashModal: Boolean = false,
+    val showEdcModal: Boolean = false,
     /** Pay-first order open in the split settlement dialog (PR 9), or null. */
     val splitOrderId: String? = null,
     val pendingOrder: PosOrder? = null,

@@ -270,6 +270,19 @@ fun PosLandscapeScreen(
                         posViewModel.openCashModal()
                     }
                 }
+                val handleOpenEdcModal: () -> Unit = {
+                    if (!shiftState.isShiftOpen) {
+                        scope.launch {
+                            snackbarHostState.showCassySnackbar(
+                                message = context.getString(R.string.shift_required_for_payment),
+                                tone = CassyToastTone.WARNING
+                            )
+                        }
+                        shiftViewModel.openShiftModal()
+                    } else {
+                        posViewModel.openEdcModal()
+                    }
+                }
                 val handleOpenQrisModal: () -> Unit = {
                     if (!shiftState.isShiftOpen) {
                         scope.launch {
@@ -397,12 +410,14 @@ fun PosLandscapeScreen(
                             onIncreaseQuantity = { item -> posViewModel.increaseCartItem(item) },
                             onDecreaseQuantity = handleDecrease,
                             quote = posState.quote,
+                            isOffline = posState.isOffline,
                             quoteError = posState.quoteError?.asString(),
                             rupiahFormat = rupiahFormat,
                             onOpenDrawerKick = handleOpenDrawerKick,
                             onSendToKitchen = handleSendToKitchen,
                             onOpenCashModal = handleOpenCashModal,
                             onOpenQrisModal = handleOpenQrisModal,
+                            onOpenEdcModal = handleOpenEdcModal,
                             failoverWarning = posState.failoverAlert?.asString(),
                             onReprintStations = { posViewModel.reprintStations() },
                             tables = posState.tables,
@@ -465,12 +480,14 @@ fun PosLandscapeScreen(
                         onIncreaseQuantity = { item -> posViewModel.increaseCartItem(item) },
                         onDecreaseQuantity = handleDecrease,
                         quote = posState.quote,
+                            isOffline = posState.isOffline,
                         quoteError = posState.quoteError?.asString(),
                         rupiahFormat = rupiahFormat,
                         onOpenDrawerKick = handleOpenDrawerKick,
                         onSendToKitchen = handleSendToKitchen,
                         onOpenCashModal = handleOpenCashModal,
                         onOpenQrisModal = handleOpenQrisModal,
+                        onOpenEdcModal = handleOpenEdcModal,
                         failoverWarning = posState.failoverAlert?.asString(),
                         onReprintStations = { posViewModel.reprintStations() },
                         tables = posState.tables,

@@ -18,7 +18,6 @@ Prioritas: **T** tinggi (bayar sebelum pilot), **S** sedang (bayar dalam rilis b
 |---|---|---|---|
 | S1 | Token bearer di path (struk, pelacakan, bagi tagihan) tercatat utuh di access log nginx | S | Sebelum log dikirim ke layanan pihak ketiga: samarkan dengan `map` di `log_format` |
 | S2 | Repo client belum punya pemindai rahasia di CI (backend sudah Gitleaks) | R | Saat ada konfigurasi atau kunci baru di repo client |
-| O1 | `/opt/mycaffe` di host demo adalah salinan `deploy/` dan `scripts/`, bukan checkout git; perubahan konfigurasi deploy perlu disalin manual | S | Sebelum pilot VPS Jakarta: checkout git dengan tag rilis |
 | O2 | Port forwarding localhost Windows ke WSL putus; skrip lokal memakai IP WSL | R | Saat mengganti mesin atau setelah `wsl --shutdown` terjadwal |
 | O3 | Override `next>postcss` di `pnpm-workspace.yaml` karena Next memasang postcss 8.4.31 | R | Hapus saat Next memakai postcss yang sudah ditambal |
 | P2 | Ikon Cassy PNG dibuat dari SVG vault di repo web, belum disimpan balik ke vault | R | Saat Director merapikan aset vault |
@@ -31,3 +30,4 @@ Prioritas: **T** tinggi (bayar sebelum pilot), **S** sedang (bayar dalam rilis b
 | A1 | Modul Owner/Manager belum memiliki halaman generator QR pairing perangkat di UI (saat ini POS memindai/tempel kode perangkat dari API `POST /api/v1/store/devices`; `apps/web` khusus Guest QR Table Ordering PWA) | T | Saat membangun layar manajemen perangkat Owner bersama short-lived `pairing_token` (`docs/SecurityQrPairingAdr.md`) |
 | A2 | Endpoint backend `pairing_token` single-use TTL 5 menit sudah tersedia (`POST /api/v1/pos/devices/pairing-token`, `POST /api/v1/pos/devices/pair`, `cassy-backend` PR #148); Android belum memanggil `/pair` dan masih memakai `device_credential` statis | S | Saat layar manajemen perangkat Owner (`A1`) dikerjakan |
 | A4 | Pengujian regresi visual screenshot Android belum memakai Roborazzi di JVM dan masih bergantung pada emulator KVM CI (`android-ui-screenshots.yml`) | R | Setelah screen Release One selesai dan stabil |
+| A5 | Pengaturan pemilik (Midtrans BYOK, brand/CMS, mode layanan, flag toko, layar antrean) dan pengaturan manajer (menu, meja/QR) masih di POS; sejak FL1 W2 hanya pemilik yang melihat tab pemilik, staf lain hanya melihat tab printer. Layar ditandai KDoc `moves to Cassy Manager (A3)` | S | Saat A3 Cassy Manager dibuka (`Docs/PRD/PrdFrontendUxAndLaunch.md` bagian 4) |

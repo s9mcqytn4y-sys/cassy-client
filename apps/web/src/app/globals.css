@@ -31,11 +31,12 @@
   --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* Apple-style spring & tactile durations; always paired with motion-safe: or prefers-reduced-motion. */
-  --animate-pop: pop 300ms var(--ease-spring) both;
-  --animate-shake: shake 300ms ease-in-out both;
-  --animate-enter: enter 150ms var(--ease-spring) both;
-  --animate-sheet-up: sheet-up 260ms var(--ease-spring) both;
+  /* Two durations only (PRD v3 N10): 150ms for feedback, 300ms for the payment result. Every animation is
+     used through motion-safe:, so reduced motion shows the end state at once. */
+  --animate-pop: pop var(--motion-result) var(--ease-pop) both;
+  --animate-shake: shake var(--motion-result) ease-in-out both;
+  --animate-enter: enter var(--motion-feedback) var(--ease-standard) both;
+  --animate-sheet-up: sheet-up var(--motion-result) var(--ease-standard) both;
 
   @keyframes enter {
     from {
@@ -257,17 +258,28 @@ dialog.cassy-sheet[open]::backdrop {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .btn-primary {
-    transition: opacity 150ms ease, background-color 150ms ease, transform 150ms var(--ease-tactile);
-  }
-  .btn-primary:active:not(:disabled) {
-    transform: scale(0.97);
-  }
+  .btn-primary,
   .btn-secondary {
-    transition: background-color 150ms ease, transform 150ms var(--ease-tactile);
+    transition:
+      opacity var(--motion-feedback) var(--ease-standard),
+      background-color var(--motion-feedback) var(--ease-standard),
+      transform var(--motion-feedback) var(--ease-standard);
   }
+  .btn-primary:active:not(:disabled),
   .btn-secondary:active:not(:disabled) {
-    transform: scale(0.97);
+    transform: scale(var(--motion-press-scale));
+  }
+  /* Sheets rise into place when opened; closing stays instant so Back never waits on motion. */
+  dialog.cassy-sheet[open] {
+    transition:
+      transform var(--motion-result) var(--ease-standard),
+      opacity var(--motion-feedback) var(--ease-standard);
+  }
+  @starting-style {
+    dialog.cassy-sheet[open] {
+      transform: translateY(24px);
+      opacity: 0;
+    }
   }
   .cassy-shimmer {
     background-image: linear-gradient(90deg, var(--bg-muted) 25%, var(--bg-surface) 50%, var(--bg-muted) 75%);
