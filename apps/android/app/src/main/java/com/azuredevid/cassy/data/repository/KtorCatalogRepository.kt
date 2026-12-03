@@ -110,7 +110,7 @@ class KtorCatalogRepository(
                 CatalogCategory(id = it.id, name = it.name, displayOrder = it.displayOrder, isActive = it.isActive)
             }
             val prods = dao.getProducts(storeSlug).mapNotNull { entity ->
-                runCatching { cacheJson.decodeFromString<CatalogProduct>(entity.payloadJson) }.getOrNull()
+                runCatchingCancellable { cacheJson.decodeFromString<CatalogProduct>(entity.payloadJson) }.getOrNull()
             }
             if (cats.isEmpty() && prods.isEmpty()) null else CatalogSnapshot(categories = cats, products = prods)
         }.getOrNull()
