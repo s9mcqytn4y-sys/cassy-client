@@ -124,8 +124,6 @@ fun PosTabItemVoidDialog(
             onValueChange = onPinChange,
             label = stringResource(R.string.tab_void_pin),
             enabled = editable,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = pinKeyboard,
             modifier = Modifier.cassyShakeOnError(state.error)
         )
         if (state.step == TabVoidStep.OWNER) {

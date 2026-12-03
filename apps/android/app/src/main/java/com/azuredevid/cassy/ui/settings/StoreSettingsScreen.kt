@@ -306,7 +306,7 @@ fun StoreSettingsScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        RestrictedAccessNotice(modifier = Modifier.fillMaxSize())
+                        Text(stringResource(R.string.settings_access_badge_denied), modifier = Modifier.fillMaxSize())
                     }
                     5 -> if (state.hasManageAccess) {
                         StoreFeatureFlagsTab(
@@ -315,7 +315,7 @@ fun StoreSettingsScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        RestrictedAccessNotice(modifier = Modifier.fillMaxSize())
+                        Text(stringResource(R.string.settings_access_badge_denied), modifier = Modifier.fillMaxSize())
                     }
                 }
             }

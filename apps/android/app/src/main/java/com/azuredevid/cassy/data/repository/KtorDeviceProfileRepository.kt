@@ -88,8 +88,9 @@ class KtorDeviceProfileRepository(
         val credential = deviceCredential() ?: return@withContext Result.failure(IllegalStateException("Perangkat belum terdaftar."))
         val baseUrl = serverSettings.getBaseUrl().trimEnd('/')
         try {
-            val profileResp = httpClient.get("$baseUrl/api/v1/device/profile") { deviceAuth(credential) }
-            val response = if (profileResp.status == HttpStatusCode.NotFound) {
+            val resource = if (offlinePricing == null) "profile" else "catalog"
+            val profileResp = httpClient.get("$baseUrl/api/v1/device/$resource") { deviceAuth(credential) }
+            val response = if (profileResp.status == HttpStatusCode.NotFound && offlinePricing == null) {
                 httpClient.get("$baseUrl/api/v1/device/catalog") { deviceAuth(credential) }
             } else {
                 profileResp

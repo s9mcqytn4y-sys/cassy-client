@@ -21,6 +21,8 @@ import com.azuredevid.cassy.domain.model.StaffIdentity
 import com.azuredevid.cassy.domain.model.StoredCookie
 import com.azuredevid.cassy.domain.model.StoredSession
 import com.azuredevid.cassy.domain.repository.PosOrderRepository
+import com.azuredevid.cassy.domain.repository.DeviceOfflineOrderSyncItem
+import com.azuredevid.cassy.domain.repository.DeviceOfflineOrderSyncOutcome
 import com.azuredevid.cassy.domain.repository.PublicQueueEntry
 import com.azuredevid.cassy.domain.repository.PublicQueueRepository
 import com.azuredevid.cassy.domain.repository.PublicQueueSnapshot
@@ -129,6 +131,10 @@ class Phase2And3IntegrityTest {
         val dao = StoreScopedFakeDao()
         val syncedOrderSlugs = mutableListOf<String>()
         val repo = object : PosOrderRepository {
+            override suspend fun syncDeviceOfflineOrders(items: List<DeviceOfflineOrderSyncItem>): Result<List<DeviceOfflineOrderSyncOutcome>> {
+                syncedOrderSlugs.addAll(items.map { it.customerName })
+                return Result.success(items.map { DeviceOfflineOrderSyncOutcome(it.clientOrderId, "accepted") })
+            }
             override suspend fun createOrder(input: CreatePosOrderInput): Result<PosOrder> {
                 syncedOrderSlugs.add(input.customerName)
                 return Result.success(PosOrder(id = "ord-${input.idempotencyKey}", orderNumber = "ORD-1", totalAmount = 25_000L))
@@ -147,8 +153,10 @@ class Phase2And3IntegrityTest {
             activeStoreSlugProvider = { activeSlug }
         )
 
-        coordinator.enqueueCashOrder("store-alpha", "takeaway", null, "Guest-Alpha", listOf(OfflineOrderItemPayload("p1", 1)), 30_000L)
-        coordinator.enqueueCashOrder("store-beta", "takeaway", null, "Guest-Beta", listOf(OfflineOrderItemPayload("p2", 1)), 30_000L)
+        coordinator.enqueueCashOrder("store-alpha", "takeaway", null, "Guest-Alpha", listOf(OfflineOrderItemPayload("p1", 1)), 30_000L,
+            cashierId = "cashier-alpha", shiftId = "shift-alpha", catalogVersion = "catalog-alpha", offlineQueueNumber = "ALPHA-1")
+        coordinator.enqueueCashOrder("store-beta", "takeaway", null, "Guest-Beta", listOf(OfflineOrderItemPayload("p2", 1)), 30_000L,
+            cashierId = "cashier-beta", shiftId = "shift-beta", catalogVersion = "catalog-beta", offlineQueueNumber = "BETA-1")
 
         val countAlpha = coordinator.syncPendingOrders()
         assertEquals(1, countAlpha)
