@@ -1,6 +1,8 @@
 package com.azuredevid.cassy.ui.pos.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +86,9 @@ fun PosQrisModal(
     val showQr = !isExpired && !isRejected
 
     CassyModalDialog(
+        // Scroll the whole dialog so a short landscape body cannot clip the QR itself.
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        scrollableBody = false,
         title = stringResource(R.string.modal_qris_title),
         subtitle = if (orderNumber.isNotBlank()) {
             stringResource(R.string.qris_order_number_label, orderNumber)

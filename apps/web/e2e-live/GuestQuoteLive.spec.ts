@@ -43,7 +43,7 @@ for (const [label, change, message] of [
       expect(changed.ok(), await changed.text()).toBe(true);
 
       await page.getByRole("button", { name: /^Bayar Rp / }).click();
-      await expect(page.getByRole("dialog").getByRole("alert")).toContainText(message);
+      await expect(page.getByRole("dialog").getByRole("alert").filter({ hasText: message })).toBeVisible();
       await expect(page.getByRole("dialog")).toContainText("Kopi Uji");
 
       if ("price" in change) {
