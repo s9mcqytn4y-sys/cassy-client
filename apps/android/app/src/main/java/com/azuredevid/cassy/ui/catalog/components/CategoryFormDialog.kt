@@ -6,7 +6,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,8 +24,8 @@ fun CategoryFormDialog(
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit
 ) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var orderText by remember { mutableStateOf((initial?.displayOrder ?: 0).toString()) }
+    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var orderText by rememberSaveable(initial?.id) { mutableStateOf((initial?.displayOrder ?: 0).toString()) }
 
     CassyModalDialog(
         title = stringResource(

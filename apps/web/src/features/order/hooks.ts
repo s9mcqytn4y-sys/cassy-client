@@ -79,7 +79,8 @@ export function useOrderBell(arrived: boolean, arrivedText: string, serviceMode:
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [muted, serviceMode]);
 
-  return { muted, toggleSound, toast };
+  const dismissBellToast = () => setToast(null);
+  return { muted, toggleSound, toast, dismissBellToast };
 }
 
 export function useOnlineStatus(onReconnect: () => void) {

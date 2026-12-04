@@ -24,11 +24,17 @@ class OfflineSyncWorker(
 
     private val coordinator: OfflineSyncCoordinator by inject()
     private val offlineOrderDao: OfflineOrderDao by inject()
+    private val sessionManager: com.azuredevid.cassy.core.security.SessionManager by inject()
 
     override suspend fun doWork(): Result {
         return try {
             coordinator.syncPendingOrders()
-            val remaining = offlineOrderDao.getPendingOrders()
+            val slug = sessionManager.getStoreSlug()
+            val remaining = if (!slug.isNullOrBlank()) {
+                offlineOrderDao.getPendingOrdersForStore(slug)
+            } else {
+                offlineOrderDao.getPendingOrders()
+            }
             if (remaining.isEmpty()) {
                 Result.success()
             } else {

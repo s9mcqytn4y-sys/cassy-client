@@ -255,39 +255,12 @@ fun StoreBrandCmsTab(
                     HorizontalDivider(color = colors.outline)
 
                     val whiteLabelTitle = stringResource(R.string.cms_white_label_title)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = whiteLabelTitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(R.string.cms_white_label_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = state.hidePoweredByBadge,
-                            onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleWhiteLabel(it)) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.onPrimary,
-                                checkedTrackColor = colors.primary
-                            ),
-                            modifier = Modifier
-                                .padding(start = CassyDimens.SpaceSm)
-                                .defaultMinSize(
-                                    minWidth = CassyDimens.TouchTargetMin,
-                                    minHeight = CassyDimens.TouchTargetMin
-                                )
-                                .semantics { contentDescription = whiteLabelTitle }
-                        )
-                    }
+                    com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                        title = whiteLabelTitle,
+                        subtitle = stringResource(R.string.cms_white_label_desc),
+                        checked = state.hidePoweredByBadge,
+                        onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleWhiteLabel(it)) }
+                    )
                 }
             }
 
@@ -310,36 +283,18 @@ fun StoreBrandCmsTab(
                         val hours = state.operatingHours[dayKey] ?: DayOperatingHours()
                         val dayName = stringResource(labelRes)
                         Column(verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = CassyDimens.TouchTargetMin),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = dayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurface
-                                )
-                                Switch(
-                                    checked = !hours.closed,
-                                    onCheckedChange = { isOpen ->
-                                        onEvent(
-                                            StoreSettingsUiEvent.UpdateOperatingDay(
-                                                dayKey = dayKey,
-                                                hours = hours.copy(closed = !isOpen)
-                                            )
+                            com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                                title = dayName,
+                                checked = !hours.closed,
+                                onCheckedChange = { isOpen ->
+                                    onEvent(
+                                        StoreSettingsUiEvent.UpdateOperatingDay(
+                                            dayKey = dayKey,
+                                            hours = hours.copy(closed = !isOpen)
                                         )
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = colors.onPrimary,
-                                        checkedTrackColor = colors.primary
-                                    ),
-                                    modifier = Modifier.semantics { contentDescription = dayName }
-                                )
-                            }
+                                    )
+                                }
+                            )
                             if (!hours.closed) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

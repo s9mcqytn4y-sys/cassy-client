@@ -37,7 +37,8 @@ class KtorCatalogRepository(
     private val httpClient: HttpClient,
     private val serverSettings: ServerSettingsRepository,
     private val catalogCacheDao: CatalogCacheDao? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val storeSlugProvider: () -> String? = { null }
 ) : CatalogRepository {
 
     private val cacheJson = Json { ignoreUnknownKeys = true }
@@ -96,7 +97,27 @@ class KtorCatalogRepository(
         }.getOrDefault(emptyList())
     }
 
+    private suspend fun invalidateLocalCache() {
+        val dao = catalogCacheDao ?: return
+        runCatchingCancellable { dao.clearAll() }
+    }
+
+    private suspend fun readCachedSnapshot(storeSlug: String): CatalogSnapshot? {
+        val dao = catalogCacheDao ?: return null
+        if (storeSlug.isBlank()) return null
+        return runCatchingCancellable {
+            val cats = dao.getCategories(storeSlug).map {
+                CatalogCategory(id = it.id, name = it.name, displayOrder = it.displayOrder, isActive = it.isActive)
+            }
+            val prods = dao.getProducts(storeSlug).mapNotNull { entity ->
+                runCatchingCancellable { cacheJson.decodeFromString<CatalogProduct>(entity.payloadJson) }.getOrNull()
+            }
+            if (cats.isEmpty() && prods.isEmpty()) null else CatalogSnapshot(categories = cats, products = prods)
+        }.getOrNull()
+    }
+
     override suspend fun getStaffCatalog(): Result<CatalogSnapshot> = withContext(ioDispatcher) {
+        val activeSlug = storeSlugProvider()?.trim().orEmpty()
         try {
             val baseUrl = serverSettings.getBaseUrl()
             val response = httpClient.get("$baseUrl/api/v1/pos/catalog")
@@ -105,8 +126,15 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal memuat katalog staf.")
                 )
             }
-            Result.success(response.body<CatalogViewDto>().toSnapshot())
+            val snapshot = response.body<CatalogViewDto>().toSnapshot()
+            if (activeSlug.isNotBlank()) {
+                persistSnapshot(activeSlug, snapshot)
+            }
+            Result.success(snapshot)
         } catch (t: Throwable) {
+            if (activeSlug.isNotBlank()) {
+                readCachedSnapshot(activeSlug)?.let { return@withContext Result.success(it) }
+            }
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal memuat katalog staf."))
         }
     }
@@ -127,6 +155,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal menambah kategori.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<CategoryDto>().toDomain())
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal menambah kategori."))
@@ -150,6 +179,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal memperbarui kategori.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<CategoryDto>().toDomain())
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal memperbarui kategori."))
@@ -165,6 +195,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal menghapus kategori.")
                 )
             }
+            invalidateLocalCache()
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal menghapus kategori."))
@@ -185,6 +216,7 @@ class KtorCatalogRepository(
                 variants = listOf(
                     VariantUpsertDto(
                         name = input.defaultVariantName.ifBlank { "Reguler" },
+                        sku = input.defaultVariantSku.trim().ifBlank { null },
                         price = price,
                         isDefault = true,
                         isAvailable = true
@@ -200,6 +232,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal membuat produk.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<ProductDto>().toDomain(categoryNames = emptyMap()))
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal membuat produk."))
@@ -227,6 +260,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal memperbarui produk.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<ProductDto>().toDomain(categoryNames = emptyMap()))
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal memperbarui produk."))
@@ -242,6 +276,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal mengarsipkan produk.")
                 )
             }
+            invalidateLocalCache()
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal mengarsipkan produk."))
@@ -260,6 +295,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal mengubah ketersediaan produk.")
                 )
             }
+            invalidateLocalCache()
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal mengubah ketersediaan produk."))
@@ -286,6 +322,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal menambah varian.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<VariantDto>().toDomain())
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal menambah varian."))
@@ -312,6 +349,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal memperbarui varian.")
                 )
             }
+            invalidateLocalCache()
             Result.success(response.body<VariantDto>().toDomain())
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal memperbarui varian."))
@@ -327,6 +365,7 @@ class KtorCatalogRepository(
                     HttpErrorMapper.toDomainException(response, "Gagal mengarsipkan varian.")
                 )
             }
+            invalidateLocalCache()
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal mengarsipkan varian."))
@@ -376,6 +415,7 @@ class KtorCatalogRepository(
                 )
             }
             val completed = completeResponse.body<CompletedMediaUploadDto>()
+            invalidateLocalCache()
             Result.success(completed.imageUrl)
         } catch (t: Throwable) {
             Result.failure(HttpErrorMapper.fromThrowable(t, "Gagal mengunggah foto produk."))

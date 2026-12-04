@@ -47,9 +47,10 @@ data class CatalogManagementUiState(
                 products.filter { it.categoryId == selectedCategoryId }
             }
             if (searchQuery.isBlank()) return filteredByCategory
-            return filteredByCategory.filter {
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                    it.description.contains(searchQuery, ignoreCase = true)
+            return filteredByCategory.filter { product ->
+                product.name.contains(searchQuery, ignoreCase = true) ||
+                    product.description.contains(searchQuery, ignoreCase = true) ||
+                    product.variants.any { it.sku.contains(searchQuery, ignoreCase = true) }
             }
         }
 }
@@ -229,29 +230,78 @@ class CatalogManagementViewModel(
             }
             return
         }
-        if (editingId.isNullOrBlank() && (input.basePriceIdr == null || input.basePriceIdr < 0L)) {
+        val sanitizedSku = SkuFormatter.sanitize(input.defaultVariantSku)
+        if (!SkuFormatter.isValid(sanitizedSku)) {
+            viewModelScope.launch {
+                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_sku_invalid), CassyToastTone.ERROR))
+            }
+            return
+        }
+        val price = input.basePriceIdr
+        if (editingId.isNullOrBlank() && (price == null || price < 0L)) {
             viewModelScope.launch {
                 _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_product_price_required)))
             }
             return
         }
+        if (price != null && (price < 0L || price > SkuFormatter.MAX_ITEM_PRICE_IDR)) {
+            viewModelScope.launch {
+                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_price_out_of_range), CassyToastTone.ERROR))
+            }
+            return
+        }
+
+        val normalizedInput = input.copy(defaultVariantSku = sanitizedSku)
+        val existingProduct = editingId?.let { id -> _uiState.value.products.find { it.id == id } }
+        val defaultVariant = existingProduct?.variants?.firstOrNull { it.isDefault } ?: existingProduct?.variants?.firstOrNull()
+
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true) }
             val res = if (editingId.isNullOrBlank()) {
-                catalogRepository.createProduct(input)
+                catalogRepository.createProduct(normalizedInput)
             } else {
-                catalogRepository.updateProduct(editingId, input)
+                catalogRepository.updateProduct(editingId, normalizedInput)
             }
             res.fold(
                 onSuccess = {
+                    if (!editingId.isNullOrBlank() && defaultVariant != null) {
+                        val nextPrice = price ?: defaultVariant.price
+                        val priceChanged = nextPrice != defaultVariant.price
+                        val skuChanged = sanitizedSku != defaultVariant.sku
+                        if (priceChanged || skuChanged) {
+                            val variantRes = catalogRepository.updateVariant(
+                                defaultVariant.id,
+                                VariantUpsertInput(
+                                    name = defaultVariant.name,
+                                    sku = sanitizedSku,
+                                    price = nextPrice,
+                                    isDefault = defaultVariant.isDefault,
+                                    isAvailable = defaultVariant.available
+                                )
+                            )
+                            if (variantRes.isFailure) {
+                                _uiState.update { it.copy(isSubmitting = false) }
+                                val err = variantRes.exceptionOrNull()
+                                _effects.emit(
+                                    CatalogManagementUiEffect.ShowMessage(
+                                        err?.toUiText(R.string.catalog_msg_variant_save_failed)
+                                            ?: UiText.res(R.string.catalog_msg_variant_save_failed),
+                                        CassyToastTone.ERROR
+                                    )
+                                )
+                                refreshCatalog()
+                                return@fold
+                            }
+                        }
+                    }
                     _uiState.update { it.copy(isSubmitting = false) }
                     _effects.emit(CatalogManagementUiEffect.ProductSaved)
-                    _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_product_saved)))
+                    _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_product_saved), CassyToastTone.SUCCESS))
                     refreshCatalog()
                 },
                 onFailure = { err ->
                     _uiState.update { it.copy(isSubmitting = false) }
-                    _effects.emit(CatalogManagementUiEffect.ShowMessage(err.toUiText(R.string.catalog_msg_product_save_failed)))
+                    _effects.emit(CatalogManagementUiEffect.ShowMessage(err.toUiText(R.string.catalog_msg_product_save_failed), CassyToastTone.ERROR))
                 }
             )
         }
@@ -277,18 +327,27 @@ class CatalogManagementViewModel(
 
     fun saveVariant(productId: String, editingVariantId: String?, input: VariantUpsertInput) {
         if (!_uiState.value.canManageCatalog || _uiState.value.isSubmitting) return
-        if (input.name.isBlank() || input.price < 0L) {
+        val sanitizedSku = SkuFormatter.sanitize(input.sku)
+        if (input.name.isBlank() || input.price < 0L || input.price > SkuFormatter.MAX_ITEM_PRICE_IDR || !SkuFormatter.isValid(sanitizedSku)) {
             viewModelScope.launch {
-                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_variant_invalid)))
+                val errRes = if (input.price > SkuFormatter.MAX_ITEM_PRICE_IDR) {
+                    R.string.catalog_msg_price_out_of_range
+                } else if (!SkuFormatter.isValid(sanitizedSku)) {
+                    R.string.catalog_msg_sku_invalid
+                } else {
+                    R.string.catalog_msg_variant_invalid
+                }
+                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(errRes), CassyToastTone.ERROR))
             }
             return
         }
+        val normalizedInput = input.copy(sku = sanitizedSku)
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true) }
             val res = if (editingVariantId.isNullOrBlank()) {
-                catalogRepository.createVariant(productId, input)
+                catalogRepository.createVariant(productId, normalizedInput)
             } else {
-                catalogRepository.updateVariant(editingVariantId, input)
+                catalogRepository.updateVariant(editingVariantId, normalizedInput)
             }
             res.fold(
                 onSuccess = {
@@ -345,6 +404,14 @@ class CatalogManagementViewModel(
     fun uploadProductImage(productId: String, rawImageBytes: ByteArray) {
         if (!_uiState.value.canManageCatalog || _uiState.value.isUploadingImage) return
         viewModelScope.launch {
+            if (rawImageBytes.isEmpty()) {
+                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_image_read_failed)))
+                return@launch
+            }
+            if (rawImageBytes.size > MAX_RAW_IMAGE_BYTES) {
+                _effects.emit(CatalogManagementUiEffect.ShowMessage(UiText.res(R.string.catalog_msg_image_too_large)))
+                return@launch
+            }
             _uiState.update { it.copy(isUploadingImage = true) }
             uploadCompressedBytes(productId, rawImageBytes)
         }

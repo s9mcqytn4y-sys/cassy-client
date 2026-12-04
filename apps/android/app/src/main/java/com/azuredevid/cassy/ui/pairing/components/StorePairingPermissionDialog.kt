@@ -36,8 +36,8 @@ fun CameraPermissionDeniedDialog(
     CassyModalDialog(
         title = stringResource(R.string.pairing_camera_permission_denied_title),
         icon = Icons.Rounded.NoPhotography,
-        iconContainerColor = Color(0xFFFEE2E2),
-        iconTint = Color(0xFFB91C1C),
+        iconContainerColor = com.azuredevid.cassy.ui.theme.statusErrBg(),
+        iconTint = com.azuredevid.cassy.ui.theme.statusErrFg(),
         onDismissRequest = onDismiss,
         footer = {
             TextButton(

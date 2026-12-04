@@ -25,7 +25,8 @@ data class TableDto(
     @SerialName("status") val status: String? = null,
     @SerialName("session") val session: JsonObject? = null,
     @SerialName("unpaid_orders") val unpaidOrders: Int = 0,
-    @SerialName("merged_into_table_id") val mergedIntoTableId: String? = null
+    @SerialName("merged_into_table_id") val mergedIntoTableId: String? = null,
+    @SerialName("archived_at") val archivedAt: String? = null
 ) {
     /**
      * A plain `Table` (no `status`) is a freshly created or edited row, so it maps to available with no
@@ -44,7 +45,8 @@ data class TableDto(
         status = if (status == null) TableStatus.AVAILABLE else TableStatus.fromWire(status),
         hasOpenSession = session != null,
         mergedIntoTableId = mergedIntoTableId?.takeIf { it.isNotBlank() },
-        unpaidOrders = unpaidOrders
+        unpaidOrders = unpaidOrders,
+        archivedAt = archivedAt?.takeIf { it.isNotBlank() }
     )
 }
 

@@ -40,8 +40,12 @@ interface ServerSettingsRepository {
 
     fun getBaseUrl(): String
     fun setBaseUrl(url: String)
+    fun getEdgeCaCertPem(): String? = null
+    fun setEdgeCaCertPem(pem: String?) {}
     fun isAudioCueMuted(): Boolean = false
     fun setAudioCueMuted(muted: Boolean) {}
+    fun getTvDisplayToken(): String? = null
+    fun setTvDisplayToken(token: String?) {}
 }
 
 class DataStoreServerSettingsRepository(
@@ -56,8 +60,12 @@ class DataStoreServerSettingsRepository(
     private val _baseUrlFlow = MutableStateFlow(readInitialSeed(appContext))
     override val baseUrlFlow: StateFlow<String> = _baseUrlFlow.asStateFlow()
 
+    private val _edgeCaCertPemFlow = MutableStateFlow<String?>(null)
+
     private val _audioCueMutedFlow = MutableStateFlow(false)
     override val audioCueMutedFlow: StateFlow<Boolean> = _audioCueMutedFlow.asStateFlow()
+
+    private val _tvDisplayTokenFlow = MutableStateFlow<String?>(null)
 
     init {
         scope.launch {
@@ -66,7 +74,9 @@ class DataStoreServerSettingsRepository(
                 if (!stored.isNullOrBlank()) {
                     _baseUrlFlow.value = normalizeBaseUrl(stored)
                 }
+                _edgeCaCertPemFlow.value = prefs[KEY_EDGE_CA_CERT_PEM_PREF]?.takeIf { it.isNotBlank() }
                 _audioCueMutedFlow.value = prefs[KEY_AUDIO_CUE_MUTED_PREF] ?: false
+                _tvDisplayTokenFlow.value = prefs[KEY_TV_DISPLAY_TOKEN_PREF]?.takeIf { it.isNotBlank() }
             }
         }
     }
@@ -85,6 +95,22 @@ class DataStoreServerSettingsRepository(
         }
     }
 
+    override fun getEdgeCaCertPem(): String? = _edgeCaCertPemFlow.value
+
+    override fun setEdgeCaCertPem(pem: String?) {
+        val sanitized = pem?.trim()?.takeIf { it.contains("BEGIN CERTIFICATE") }
+        _edgeCaCertPemFlow.value = sanitized
+        scope.launch {
+            dataStore.edit { prefs ->
+                if (sanitized == null) {
+                    prefs.remove(KEY_EDGE_CA_CERT_PEM_PREF)
+                } else {
+                    prefs[KEY_EDGE_CA_CERT_PEM_PREF] = sanitized
+                }
+            }
+        }
+    }
+
     override fun isAudioCueMuted(): Boolean = _audioCueMutedFlow.value
 
     override fun setAudioCueMuted(muted: Boolean) {
@@ -96,11 +122,29 @@ class DataStoreServerSettingsRepository(
         }
     }
 
+    override fun getTvDisplayToken(): String? = _tvDisplayTokenFlow.value
+
+    override fun setTvDisplayToken(token: String?) {
+        val clean = token?.trim()?.takeIf { it.isNotBlank() }
+        _tvDisplayTokenFlow.value = clean
+        scope.launch {
+            dataStore.edit { prefs ->
+                if (clean == null) {
+                    prefs.remove(KEY_TV_DISPLAY_TOKEN_PREF)
+                } else {
+                    prefs[KEY_TV_DISPLAY_TOKEN_PREF] = clean
+                }
+            }
+        }
+    }
+
     companion object {
         const val LEGACY_PREFS_NAME = "cassy_server_settings"
         private const val KEY_BASE_URL = "server_base_url"
         private val KEY_BASE_URL_PREF = stringPreferencesKey(KEY_BASE_URL)
+        private val KEY_EDGE_CA_CERT_PEM_PREF = stringPreferencesKey("edge_ca_cert_pem")
         private val KEY_AUDIO_CUE_MUTED_PREF = booleanPreferencesKey("audio_cue_muted")
+        private val KEY_TV_DISPLAY_TOKEN_PREF = stringPreferencesKey("tv_display_token")
 
         private fun readInitialSeed(context: Context): String {
             return runCatchingCancellable {

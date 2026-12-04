@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -81,11 +82,17 @@ fun TvQueueDisplayScreen(
                     )
                 }
                 if (state.isPaired) {
-                    IconButton(onClick = viewModel::refreshNow) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.tv_queue_refresh)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.azuredevid.cassy.ui.designsystem.CassyTextActionButton(
+                            text = stringResource(R.string.tv_queue_btn_disconnect),
+                            onClick = viewModel::disconnect
                         )
+                        IconButton(onClick = viewModel::refreshNow) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.tv_queue_refresh)
+                            )
+                        }
                     }
                 }
             }
@@ -189,7 +196,7 @@ private fun TvQueueColumn(
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 color = if (highlight) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(CassyDimens.SpaceMd))
@@ -223,7 +230,7 @@ private fun TvQueueColumn(
                                 Text(
                                     text = queueNumber,
                                     fontSize = 36.sp,
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.Bold,
                                     color = if (highlight) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                 )
                             }

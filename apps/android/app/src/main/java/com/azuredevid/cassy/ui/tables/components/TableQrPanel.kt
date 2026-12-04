@@ -17,9 +17,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ fun TableQrPanel(
     onRotateQr: () -> Unit,
     onEdit: () -> Unit,
     onArchive: () -> Unit,
+    onUnarchive: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     CassyCard(modifier = modifier.fillMaxWidth()) {
@@ -112,20 +116,30 @@ fun TableQrPanel(
             }
 
             if (canManageTables) {
-                CassyTextActionButton(
-                    text = stringResource(R.string.tables_btn_edit),
-                    icon = Icons.Rounded.Edit,
-                    onClick = onEdit,
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                CassyDangerButton(
-                    text = stringResource(R.string.tables_btn_archive),
-                    icon = Icons.Rounded.Archive,
-                    onClick = onArchive,
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (table.isArchived) {
+                    CassyPrimaryButton(
+                        text = stringResource(R.string.tables_btn_unarchive),
+                        icon = Icons.Rounded.Unarchive,
+                        onClick = onUnarchive,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    CassyTextActionButton(
+                        text = stringResource(R.string.tables_btn_edit),
+                        icon = Icons.Rounded.Edit,
+                        onClick = onEdit,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    CassyDangerButton(
+                        text = stringResource(R.string.tables_btn_archive),
+                        icon = Icons.Rounded.Archive,
+                        onClick = onArchive,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }
@@ -134,7 +148,13 @@ fun TableQrPanel(
 /** On-screen QR; the bitmap carries its own black-on-white quiet zone so it scans in every theme. */
 @Composable
 private fun QrPreview(url: String, tableName: String) {
-    val bitmap = remember(url) { QrBitmapGenerator.createQrBitmap(url, 480, 480) }
+    val bitmapState = androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(url) {
+        bitmapState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            QrBitmapGenerator.createQrBitmap(url, 480, 480)
+        }
+    }
+    val bitmap = bitmapState.value
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -144,9 +164,10 @@ private fun QrPreview(url: String, tableName: String) {
             .padding(CassyDimens.SpaceSm),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        val currentBitmap = bitmap
+        if (currentBitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = currentBitmap.asImageBitmap(),
                 contentDescription = stringResource(R.string.tables_a11y_qr_preview, tableName),
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f)
             )

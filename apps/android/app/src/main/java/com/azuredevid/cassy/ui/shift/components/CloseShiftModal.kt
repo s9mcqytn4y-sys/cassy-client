@@ -58,6 +58,8 @@ fun CloseShiftModal(
     printReceiptOnClose: Boolean,
     isClosing: Boolean,
     errorMessage: String? = null,
+    canForceClose: Boolean = false,
+    onForceClose: (() -> Unit)? = null,
     onCountedCashChanged: (String) -> Unit,
     onVarianceReasonChanged: (String) -> Unit,
     onNotesChanged: (String) -> Unit,
@@ -95,18 +97,15 @@ fun CloseShiftModal(
             )
         }
     ) {
-        CassyTextField(
-            value = countedCashInput,
-            onValueChange = { onCountedCashChanged(it.filter(Char::isDigit).take(12)) },
+        com.azuredevid.cassy.ui.designsystem.CassyRupiahTextField(
+            valueDigits = countedCashInput,
+            onValueDigitsChange = onCountedCashChanged,
             label = stringResource(R.string.shift_counted_cash_label),
-            placeholder = "0",
-            visualTransformation = ThousandsSeparatorTransformation,
             supportingText = if (currentShift?.expectedCash == null) {
                 stringResource(R.string.shift_blind_count_hint)
             } else {
                 null
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            }
         )
 
         if (countedAmount != null && calculatedVariance != null) {
@@ -169,13 +168,10 @@ fun CloseShiftModal(
                 placeholder = stringResource(R.string.shift_variance_reason_placeholder)
             )
 
-            CassyTextField(
+            com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
                 value = supervisorPinInput,
                 onValueChange = onSupervisorPinChanged,
-                label = stringResource(R.string.shift_supervisor_pin_label),
-                placeholder = "******",
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                label = stringResource(R.string.shift_supervisor_pin_label)
             )
         }
 
@@ -208,6 +204,15 @@ fun CloseShiftModal(
                 text = stringResource(R.string.shift_print_zreport_checkbox),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        if (canForceClose && onForceClose != null) {
+            com.azuredevid.cassy.ui.designsystem.CassyTonalButton(
+                text = stringResource(R.string.shift_btn_force_close),
+                onClick = onForceClose,
+                enabled = !isClosing && (varianceReason.trim().isNotEmpty() || notes.trim().isNotEmpty()),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

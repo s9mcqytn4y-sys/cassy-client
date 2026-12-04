@@ -1,5 +1,8 @@
 package com.azuredevid.cassy.domain.model
 
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -44,4 +47,44 @@ data class StoredSession(
 ) {
     val isAuthenticated: Boolean
         get() = accessToken.isNotBlank() && staff != null && staff.storeSlug.isNotBlank()
+}
+
+/**
+ * Local salted SHA-256 PIN verifier stored inside Tink-encrypted [StoredSession] so an authenticated
+ * Owner or Manager can authorize Edge Server Mode even when cloud internet connectivity is down.
+ */
+object LocalPinVerifier {
+    private const val PREFIX = "local-sha256:"
+
+    fun create(pin: String): OfflinePinVerifier {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val saltB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(salt)
+        val digestB64 = hash(salt, pin.trim())
+        return OfflinePinVerifier(
+            verifier = "$PREFIX$saltB64$$digestB64",
+            updatedAt = System.currentTimeMillis().toString()
+        )
+    }
+
+    fun verify(pin: String, storedVerifier: String?): Boolean {
+        val cleanPin = pin.trim()
+        if (cleanPin.length != 6 || !cleanPin.all { it.isDigit() }) return false
+        val raw = storedVerifier?.trim().orEmpty()
+        if (!raw.startsWith(PREFIX)) return false
+        val parts = raw.removePrefix(PREFIX).split('$')
+        if (parts.size != 2) return false
+        return runCatching {
+            val salt = Base64.getUrlDecoder().decode(parts[0])
+            val expected = Base64.getUrlDecoder().decode(parts[1])
+            val actual = Base64.getUrlDecoder().decode(hash(salt, cleanPin))
+            MessageDigest.isEqual(expected, actual)
+        }.getOrDefault(false)
+    }
+
+    private fun hash(salt: ByteArray, pin: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(salt)
+        val digest = md.digest(pin.encodeToByteArray())
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
 }

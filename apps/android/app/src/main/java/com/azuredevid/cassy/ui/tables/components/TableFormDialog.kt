@@ -42,11 +42,15 @@ fun TableFormDialog(
     onDismiss: () -> Unit,
     onSave: (TableDraft) -> Unit
 ) {
-    var number by rememberSaveable { mutableStateOf(initial?.tableNumber.orEmpty()) }
-    var label by rememberSaveable { mutableStateOf(initial?.label.orEmpty()) }
-    var section by rememberSaveable { mutableStateOf(initial?.section.orEmpty()) }
-    var capacityText by rememberSaveable { mutableStateOf((initial?.capacity ?: 4).toString()) }
-    var isActive by rememberSaveable { mutableStateOf(initial?.isActive ?: true) }
+    val formKey = initial?.id ?: "new_table"
+    var number by rememberSaveable(formKey) { mutableStateOf(initial?.tableNumber.orEmpty()) }
+    var label by rememberSaveable(formKey) { mutableStateOf(initial?.label.orEmpty()) }
+    var section by rememberSaveable(formKey) { mutableStateOf(initial?.section.orEmpty()) }
+    var capacityText by rememberSaveable(formKey) { mutableStateOf((initial?.capacity ?: 4).toString()) }
+    var isActive by rememberSaveable(formKey) { mutableStateOf(initial?.isActive ?: true) }
+    var touchedNumber by rememberSaveable(formKey) { mutableStateOf(false) }
+    var touchedCapacity by rememberSaveable(formKey) { mutableStateOf(false) }
+    var attemptedSubmit by rememberSaveable(formKey) { mutableStateOf(false) }
 
     val capacity = capacityText.toIntOrNull()
     val capacityValid = capacity != null && capacity in MIN_CAPACITY..MAX_CAPACITY
@@ -67,6 +71,8 @@ fun TableFormDialog(
             CassyPrimaryButton(
                 text = stringResource(R.string.tables_btn_save),
                 onClick = {
+                    attemptedSubmit = true
+                    if (!canSave) return@CassyPrimaryButton
                     onSave(
                         TableDraft(
                             tableNumber = number,
@@ -77,17 +83,25 @@ fun TableFormDialog(
                         )
                     )
                 },
-                enabled = canSave,
+                enabled = !isSubmitting,
                 loading = isSubmitting
             )
         }
     ) {
         CassyTextField(
             value = number,
-            onValueChange = { number = it.take(50) },
+            onValueChange = {
+                touchedNumber = true
+                number = it.take(50)
+            },
             label = stringResource(R.string.tables_field_number),
             placeholder = stringResource(R.string.tables_field_number_hint),
-            isError = number.isBlank()
+            isError = (touchedNumber || attemptedSubmit) && number.isBlank(),
+            supportingText = if ((touchedNumber || attemptedSubmit) && number.isBlank()) {
+                stringResource(R.string.tables_error_number_required)
+            } else {
+                null
+            }
         )
         CassyTextField(
             value = label,
@@ -103,28 +117,22 @@ fun TableFormDialog(
         )
         CassyTextField(
             value = capacityText,
-            onValueChange = { capacityText = it.filter(Char::isDigit).take(3) },
+            onValueChange = {
+                touchedCapacity = true
+                capacityText = it.filter(Char::isDigit).take(3)
+            },
             label = stringResource(R.string.tables_field_capacity),
             supportingText = stringResource(R.string.tables_field_capacity_hint, MIN_CAPACITY, MAX_CAPACITY),
-            isError = !capacityValid,
+            isError = (touchedCapacity || attemptedSubmit) && !capacityValid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
         if (initial != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = CassyDimens.TouchTargetMin),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.tables_field_active),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Switch(checked = isActive, onCheckedChange = { isActive = it }, enabled = !isSubmitting)
-            }
+            com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                title = stringResource(R.string.tables_field_active),
+                checked = isActive,
+                enabled = !isSubmitting,
+                onCheckedChange = { isActive = it }
+            )
         }
     }
 }

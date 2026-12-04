@@ -3,6 +3,7 @@ package com.azuredevid.cassy.ui.pairing
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.azuredevid.cassy.data.repository.ServerSettingsRepository
 import com.azuredevid.cassy.domain.repository.AuthRepository
 import com.azuredevid.cassy.domain.repository.ServerConnectionStatus
 import com.azuredevid.cassy.domain.repository.ServerConnectivityState
@@ -41,7 +42,9 @@ data class StorePairingUiState(
     val storeSlugError: String? = null,
     val emailError: String? = null,
     val pinError: String? = null,
-    val formError: String? = null
+    val formError: String? = null,
+    val isManualFormExpanded: Boolean = false,
+    val provisionedEndpointUrl: String? = null
 ) {
     val isStoreSlugValid: Boolean
         get() = storeSlug.trim().lowercase().let { SLUG_REGEX.matches(it) }
@@ -71,6 +74,7 @@ sealed interface StorePairingUiEvent {
     data class UpdateHidInput(val value: String) : StorePairingUiEvent
     data object SubmitHidQrPayload : StorePairingUiEvent
     data class HandleQrPayload(val rawPayload: String) : StorePairingUiEvent
+    data object ToggleManualForm : StorePairingUiEvent
     data object RetryServerHealthProbe : StorePairingUiEvent
     data object SubmitLogin : StorePairingUiEvent
 }
@@ -92,7 +96,8 @@ private object NoOpServerHealthMonitor : ServerHealthMonitor {
 class StorePairingViewModel(
     private val authRepository: AuthRepository,
     private val healthMonitor: ServerHealthMonitor = NoOpServerHealthMonitor,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val serverSettings: ServerSettingsRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -183,10 +188,22 @@ class StorePairingViewModel(
             }
             StorePairingUiEvent.SubmitHidQrPayload -> parseQrPayload(_uiState.value.hidScannerInput, fromHid = true)
             is StorePairingUiEvent.HandleQrPayload -> parseQrPayload(event.rawPayload, fromHid = false)
+            StorePairingUiEvent.ToggleManualForm -> _uiState.update {
+                it.copy(isManualFormExpanded = !it.isManualFormExpanded)
+            }
             StorePairingUiEvent.RetryServerHealthProbe -> healthMonitor.requestProbe()
             StorePairingUiEvent.SubmitLogin -> submitLogin()
         }
     }
+
+    private data class ProvisioningQrData(
+        val slug: String,
+        val email: String,
+        val badge: String,
+        val deviceCred: String,
+        val endpointUrl: String,
+        val edgeCaPem: String
+    )
 
     private fun parseQrPayload(rawPayload: String, fromHid: Boolean) {
         val trimmed = rawPayload.trim()
@@ -207,24 +224,38 @@ class StorePairingViewModel(
 
         val parsed = runCatching {
             val json = Json.parseToJsonElement(trimmed).jsonObject
-            val slug = json.stringField("store_slug", "storeSlug")
-            val email = json.stringField("email")
-            val badge = json.stringField("badge")
-            val deviceCred = json.stringField("device_credential", "pairing_token")
-            Triple(slug, Pair(email, badge), deviceCred)
+            ProvisioningQrData(
+                slug = json.stringField("store_slug", "storeSlug"),
+                email = json.stringField("email"),
+                badge = json.stringField("badge"),
+                deviceCred = json.stringField("device_credential", "pairing_token"),
+                endpointUrl = json.stringField("endpoint_url", "server_url"),
+                edgeCaPem = json.stringField("edge_ca_pem", "edge_ca_pin")
+            )
         }.getOrNull()
 
-        if (parsed != null && (parsed.first.isNotBlank() || parsed.third.isNotBlank() || parsed.second.second.isNotBlank())) {
+        if (parsed != null && (parsed.slug.isNotBlank() || parsed.deviceCred.isNotBlank() || parsed.badge.isNotBlank())) {
+            val validEndpoint = parsed.endpointUrl.takeIf { url ->
+                url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+            }
+            if (validEndpoint != null) {
+                serverSettings?.setBaseUrl(validEndpoint)
+                if (parsed.edgeCaPem.isNotBlank()) {
+                    serverSettings?.setEdgeCaCertPem(parsed.edgeCaPem)
+                }
+                healthMonitor.requestProbe()
+            }
             _uiState.update { current ->
-                val resolvedSlug = parsed.first.lowercase().ifBlank { current.storeSlug }
-                val resolvedEmail = parsed.second.first.ifBlank { current.email }
+                val resolvedSlug = parsed.slug.lowercase().ifBlank { current.storeSlug }
+                val resolvedEmail = parsed.email.ifBlank { current.email }
                 savedStateHandle[KEY_STORE_SLUG] = resolvedSlug
                 savedStateHandle[KEY_EMAIL] = resolvedEmail
                 current.copy(
                     storeSlug = resolvedSlug,
                     email = resolvedEmail,
-                    badge = parsed.second.second.ifBlank { current.badge },
-                    deviceCredential = parsed.third.ifBlank { current.deviceCredential },
+                    badge = parsed.badge.ifBlank { current.badge },
+                    deviceCredential = parsed.deviceCred.ifBlank { current.deviceCredential },
+                    provisionedEndpointUrl = validEndpoint ?: current.provisionedEndpointUrl,
                     isCameraActive = false,
                     isHidScannerOpen = false,
                     hidScannerInput = "",

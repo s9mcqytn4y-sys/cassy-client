@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.azuredevid.cassy.R
 import com.azuredevid.cassy.core.hardware.AndroidBluetoothEscPosManager
 import com.azuredevid.cassy.core.hardware.BluetoothPrinterClient
+import com.azuredevid.cassy.core.hardware.EscPosReceiptBuilder
 import com.azuredevid.cassy.core.hardware.PairedBluetoothDevice
 import com.azuredevid.cassy.core.hardware.PrinterPort9100Manager
 import com.azuredevid.cassy.core.hardware.UnifiedEscPosPrinter
@@ -56,12 +57,14 @@ data class PrinterSettingsUiState(
     val editor: PrinterEditor? = null,
     val isSaving: Boolean = false,
     val testingId: String? = null,
+    val printingTestId: String? = null,
     val messageOk: Boolean? = null,
     val message: UiText? = null,
     val pairedBluetoothDevices: List<PairedBluetoothDevice> = emptyList(),
     val isBluetoothSupported: Boolean = true,
     val isBluetoothEnabled: Boolean = true,
-    val hasBluetoothPermission: Boolean = true
+    val hasBluetoothPermission: Boolean = true,
+    val cashDrawerEnabled: Boolean = true
 )
 
 /**
@@ -153,6 +156,14 @@ class PrinterSettingsViewModel(
 
     fun setPaperWidth(value: Int) = edit { it.copy(paperWidthMm = value) }
 
+    fun setCashDrawerEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(cashDrawerEnabled = enabled) }
+        viewModelScope.launch {
+            val current = printerSettings.getConfig()
+            printerSettings.saveConfig(current.copy(cashDrawerEnabled = enabled))
+        }
+    }
+
     fun refreshBluetoothDevices() {
         val bt = bluetoothPrinter ?: return
         val supported = bt.isBluetoothSupported()
@@ -227,12 +238,57 @@ class PrinterSettingsViewModel(
         }
     }
 
+    /** Prints a physical diagnostic slip verifying 58mm/80mm column alignment, charset, and paper cut. */
+    fun printTestSlip(printer: StorePrinter) {
+        val endpoint = printer.toEndpointOrNull() ?: return
+        if (_uiState.value.printingTestId != null || _uiState.value.testingId != null) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    printingTestId = printer.id,
+                    messageOk = null,
+                    message = UiText.res(R.string.printer_msg_test_slip_sending, printer.name)
+                )
+            }
+            val width = if (printer.paperWidthMm == 58) {
+                EscPosReceiptBuilder.PaperWidth.WIDTH_58MM
+            } else {
+                EscPosReceiptBuilder.PaperWidth.WIDTH_80MM
+            }
+            val bytes = EscPosReceiptBuilder(width).buildTestSlip(
+                printerName = printer.name,
+                station = printer.station,
+                transportLabel = endpoint.displayLabel
+            )
+            val result = unifiedPrinter.printRawBytes(endpoint, bytes)
+            _uiState.update {
+                it.copy(
+                    printingTestId = null,
+                    messageOk = result.isSuccess,
+                    message = UiText.res(
+                        if (result.isSuccess) R.string.printer_msg_test_slip_ok else R.string.printer_msg_test_slip_failed,
+                        printer.name
+                    )
+                )
+            }
+        }
+    }
+
     private suspend fun refresh() {
+        val currentLocal = printerSettings.getConfig()
+        _uiState.update { it.copy(cashDrawerEnabled = currentLocal.cashDrawerEnabled) }
         val result = if (_uiState.value.canManage) printers.listAll() else printers.listForTablet()
         result
             .onSuccess { list ->
-                printerSettings.saveConfig(list.toPrinterConfig())
-                _uiState.update { it.copy(isLoading = false, printers = list) }
+                val merged = list.toPrinterConfig().copy(cashDrawerEnabled = currentLocal.cashDrawerEnabled)
+                printerSettings.saveConfig(merged)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        printers = list,
+                        cashDrawerEnabled = merged.cashDrawerEnabled
+                    )
+                }
             }
             .onFailure { err ->
                 _uiState.update { it.copy(isLoading = false, messageOk = false, message = err.toUiText(R.string.printer_msg_load_failed)) }

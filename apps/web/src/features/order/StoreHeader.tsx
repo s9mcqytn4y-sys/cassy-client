@@ -24,6 +24,7 @@ export function StoreHeader({
   actionSlot?: ReactNode;
 }) {
   const { t, locale, toggleLocale } = useLocale();
+  const languageCodes = locale === "en-US" ? "EN | ID" : "ID | EN";
   return (
     <header className="pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(1.25rem,env(safe-area-inset-top))]">
       <div className="rounded-2xl border border-subtle bg-surface p-4 shadow-xs sm:p-5">
@@ -37,11 +38,11 @@ export function StoreHeader({
           <button
             type="button"
             onClick={toggleLocale}
-            aria-label={locale === "en-US" ? "Switch language to Indonesian" : "Ganti bahasa ke Inggris"}
+            aria-label={`${languageCodes}, ${t.switchLanguage}`}
             className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-subtle bg-canvas px-3 text-xs font-semibold text-ink transition hover:border-brand"
           >
             <Globe size={14} aria-hidden="true" />
-            <span>{locale === "en-US" ? "EN | ID" : "ID | EN"}</span>
+            <span>{languageCodes}</span>
           </button>
         </div>
 

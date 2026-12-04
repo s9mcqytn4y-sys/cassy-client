@@ -31,6 +31,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.security.KeyStore
+import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 @Serializable
 data class StaffSessionRefreshDto(
@@ -42,12 +52,16 @@ data class StaffSessionRefreshDto(
 
 @Serializable
 data class StaffIdentityDto(
-    @SerialName("id") val userId: String = "",
+    @SerialName("id") val id: String = "",
+    @SerialName("user_id") val legacyUserId: String = "",
     @SerialName("full_name") val fullName: String = "",
     val email: String = "",
     val role: String = "",
     val store: StaffStoreDto? = null
 ) {
+    val userId: String
+        get() = id.ifBlank { legacyUserId }
+
     fun toDomain(): StaffIdentity = StaffIdentity(
         userId = userId,
         fullName = fullName,
@@ -80,7 +94,13 @@ object CassyHttpClientFactory {
         engine: HttpClientEngine? = null
     ): HttpClient {
         val refreshMutex = Mutex()
-        val clientEngine = engine ?: OkHttp.create()
+        val clientEngine = engine ?: OkHttp.create {
+            config {
+                buildCompositeEdgeSsl { serverSettings.getEdgeCaCertPem() }?.let { (sslSocketFactory, trustManager) ->
+                    sslSocketFactory(sslSocketFactory, trustManager)
+                }
+            }
+        }
 
         return HttpClient(clientEngine) {
             install(ContentNegotiation) {
@@ -152,7 +172,16 @@ object CassyHttpClientFactory {
                                 }
                             }
 
-                            if (response == null || response.status.value in listOf(401, 403)) {
+                            if (response != null && response.status.value == 409) {
+                                kotlinx.coroutines.delay(150L)
+                                val racedToken = sessionManager.getAccessToken()
+                                if (!racedToken.isNullOrBlank() && racedToken != oldTokens?.accessToken) {
+                                    return@withLock BearerTokens(racedToken, "")
+                                }
+                            }
+
+                            // Never wipe staff session on transient offline network drops (response == null).
+                            if (response != null && response.status.value in listOf(401, 403)) {
                                 sessionManager.clearSession(preserveDeviceBinding = true)
                             }
                             null
@@ -170,5 +199,80 @@ object CassyHttpClientFactory {
                 }
             }
         }
+    }
+
+    /**
+     * Builds a composite TLS TrustManager that trusts system root CAs for Cassy Cloud HTTPS
+     * plus a dynamically loaded Local Store Edge CA PEM certificate for isolated MikroTik LAN TLS.
+     * Because [edgeCaPemProvider] is evaluated lazily and cached by PEM string, scanning a new
+     * 1-Scan Provisioning QR takes effect immediately without recreating the singleton [HttpClient].
+     */
+    internal fun buildCompositeEdgeSsl(
+        edgeCaPemProvider: () -> String?
+    ): Pair<SSLSocketFactory, X509TrustManager>? {
+        return runCatching {
+            val defaultTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(null as KeyStore?)
+            }
+            val systemTm = defaultTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+
+            val lock = Any()
+            var cachedPem: String? = null
+            var cachedEdgeTm: X509TrustManager? = null
+
+            fun resolveEdgeTrustManager(): X509TrustManager? = synchronized(lock) {
+                val currentPem = edgeCaPemProvider()?.trim()?.takeIf { it.contains("BEGIN CERTIFICATE") }
+                if (currentPem == null) {
+                    cachedPem = null
+                    cachedEdgeTm = null
+                    return null
+                }
+                if (currentPem == cachedPem && cachedEdgeTm != null) {
+                    return cachedEdgeTm
+                }
+                val parsedTm = runCatching {
+                    val cf = CertificateFactory.getInstance("X.509")
+                    val edgeCert = ByteArrayInputStream(currentPem.encodeToByteArray()).use {
+                        cf.generateCertificate(it) as X509Certificate
+                    }
+                    val edgeKeyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                        load(null, null)
+                        setCertificateEntry("cassy_edge_ca", edgeCert)
+                    }
+                    val edgeTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                        init(edgeKeyStore)
+                    }
+                    edgeTmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+                }.getOrNull()
+                cachedPem = currentPem
+                cachedEdgeTm = parsedTm
+                parsedTm
+            }
+
+            val compositeTm = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    systemTm.checkClientTrusted(chain, authType)
+                }
+
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    try {
+                        systemTm.checkServerTrusted(chain, authType)
+                    } catch (sysErr: CertificateException) {
+                        val edgeTm = resolveEdgeTrustManager() ?: throw sysErr
+                        edgeTm.checkServerTrusted(chain, authType)
+                    }
+                }
+
+                override fun getAcceptedIssuers(): Array<X509Certificate> {
+                    val edgeIssuers = resolveEdgeTrustManager()?.acceptedIssuers ?: emptyArray()
+                    return systemTm.acceptedIssuers + edgeIssuers
+                }
+            }
+
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf<TrustManager>(compositeTm), null)
+            }
+            sslContext.socketFactory to compositeTm
+        }.getOrNull()
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -77,8 +78,8 @@ fun StoreSettingsScreen(
         if (state.selectedTabIndex == 4 && state.hasManageAccess) displayViewModel.load()
     }
     // The server list is fetched when the tab opens, after the role is known.
-    LaunchedEffect(printerTabOpen, state.hasManageAccess, state.isLoading) {
-        if (printerTabOpen && !state.isLoading) printerViewModel.load(state.hasManageAccess)
+    LaunchedEffect(printerTabOpen, state.hasOpsAccess, state.isLoading) {
+        if (printerTabOpen && !state.isLoading) printerViewModel.load(state.hasOpsAccess)
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -293,19 +294,29 @@ fun StoreSettingsScreen(
                         onAdd = printerViewModel::openNew,
                         onEdit = printerViewModel::openEdit,
                         onTest = printerViewModel::test,
+                        onPrintTestSlip = printerViewModel::printTestSlip,
+                        onToggleCashDrawer = printerViewModel::setCashDrawerEnabled,
                         modifier = Modifier.fillMaxSize()
                     )
-                    4 -> DisplayScreensTab(
-                        state = displayState,
-                        onAdd = displayViewModel::openNew,
-                        onRevoke = displayViewModel::askRevoke,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    5 -> StoreFeatureFlagsTab(
-                        state = state,
-                        onEvent = viewModel::onEvent,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    4 -> if (state.hasManageAccess) {
+                        DisplayScreensTab(
+                            state = displayState,
+                            onAdd = displayViewModel::openNew,
+                            onRevoke = displayViewModel::askRevoke,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(stringResource(R.string.settings_access_badge_denied), modifier = Modifier.fillMaxSize())
+                    }
+                    5 -> if (state.hasManageAccess) {
+                        StoreFeatureFlagsTab(
+                            state = state,
+                            onEvent = viewModel::onEvent,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(stringResource(R.string.settings_access_badge_denied), modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
         }
@@ -347,12 +358,13 @@ fun StoreSettingsScreen(
             onSelectPairedDevice = printerViewModel::selectPairedDevice,
             onRefreshBluetooth = printerViewModel::refreshBluetoothDevices,
             onRequestBluetoothPermission = {
-                val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    bluetoothPermissionLauncher.launch(
+                        arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                    )
                 } else {
-                    arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.ACCESS_FINE_LOCATION)
+                    printerViewModel.refreshBluetoothDevices()
                 }
-                bluetoothPermissionLauncher.launch(permissions)
             },
             onOpenBluetoothSettings = {
                 runCatching {
@@ -365,4 +377,3 @@ fun StoreSettingsScreen(
         )
     }
 }
-

@@ -62,10 +62,10 @@ internal fun PosCartItemsList(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
             ) {
-                items(cart, key = { "${it.product.id}-${it.isSentToKitchen}" }) { item ->
+                items(cart, key = { "${it.product.id}-${it.variantId.orEmpty()}-${it.notes}-${it.isSentToKitchen}" }) { item ->
                     val decreaseDesc = stringResource(R.string.a11y_decrease_qty, item.product.name)
                     val increaseDesc = stringResource(R.string.a11y_increase_qty, item.product.name)
-                    val lineTotal = item.product.basePriceIdr * item.quantity
+                    val lineTotal = item.unitPriceIdr * item.quantity
 
                     CassyCard(contentPadding = CassyDimens.SpaceMd) {
                         Row(
@@ -79,13 +79,26 @@ internal fun PosCartItemsList(
                                     .padding(end = CassyDimens.SpaceSm)
                             ) {
                                 Text(
-                                    text = item.product.name,
+                                    text = if (item.variantName.isNotBlank()) {
+                                        "${item.product.name} (${item.variantName})"
+                                    } else {
+                                        item.product.name
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (item.notes.isNotBlank()) {
+                                    Text(
+                                        text = item.notes,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = stringResource(
                                         R.string.cash_chip_rp,
@@ -104,56 +117,15 @@ internal fun PosCartItemsList(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onDecreaseQuantity(item) },
-                                    // A sent line can only be taken back as a void of a server tab line.
-                                    enabled = !isCartLocked && (!item.isSentToKitchen || item.sentLines.isNotEmpty()),
-                                    shape = RoundedCornerShape(CassyDimens.RadiusButton),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier
-                                        .size(CassyDimens.TouchTargetMin)
-                                        .semantics { contentDescription = decreaseDesc }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Remove,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                Text(
-                                    text = "${item.quantity}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .widthIn(min = 28.dp)
-                                        .cassyPopOnChange(item.quantity),
-                                    textAlign = TextAlign.Center
-                                )
-
-                                OutlinedButton(
-                                    onClick = { onIncreaseQuantity(item) },
-                                    enabled = !isCartLocked,
-                                    shape = RoundedCornerShape(CassyDimens.RadiusButton),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier
-                                        .size(CassyDimens.TouchTargetMin)
-                                        .semantics { contentDescription = increaseDesc }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                            com.azuredevid.cassy.ui.designsystem.CassyQuantityStepper(
+                                valueText = "${item.quantity}",
+                                onDecrement = { onDecreaseQuantity(item) },
+                                onIncrement = { onIncreaseQuantity(item) },
+                                decrementDescription = decreaseDesc,
+                                incrementDescription = increaseDesc,
+                                decrementEnabled = !isCartLocked && (!item.isSentToKitchen || item.sentLines.isNotEmpty()),
+                                incrementEnabled = !isCartLocked
+                            )
                         }
                     }
                 }

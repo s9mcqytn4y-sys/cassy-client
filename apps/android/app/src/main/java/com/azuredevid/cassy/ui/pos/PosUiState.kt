@@ -48,6 +48,8 @@ data class PosUiState(
     val pendingOrderIdempotencyKey: String? = null,
     val activeQrisPayment: PosPaymentAttempt? = null,
     val isCheckingQrisStatus: Boolean = false,
+    val qrisLastCheckedAt: Long? = null,
+    val qrisStatusUnavailable: Boolean = false,
     // Open bill (tab) on a table picked from the board; a null tableId keeps the free-text table flow.
     val tables: List<PosTable> = emptyList(),
     val isLoadingTables: Boolean = false,
@@ -63,8 +65,10 @@ data class PosUiState(
     // Sales channels & customer loyalty stamps (Operational endpoints wired in Pre-A3)
     val salesChannels: List<PosSalesChannel> = emptyList(),
     val selectedSalesChannelId: String? = null,
+    val externalOrderRef: String = "",
     val matchedCustomerStamps: PosCustomerStamps? = null,
-    val lastSettledOrderId: String? = null
+    val lastSettledOrderId: String? = null,
+    val lastSettledNeedsServe: Boolean = false
 ) {
     val displayedProducts: List<CatalogProduct>
         get() {
@@ -76,9 +80,13 @@ data class PosUiState(
             return if (searchQuery.isBlank()) {
                 baseList
             } else {
-                baseList.filter {
-                    it.name.contains(searchQuery, ignoreCase = true) ||
-                        it.description.contains(searchQuery, ignoreCase = true)
+                baseList.filter { product ->
+                    product.name.contains(searchQuery, ignoreCase = true) ||
+                        product.description.contains(searchQuery, ignoreCase = true) ||
+                        product.variants.any { v ->
+                            v.sku.contains(searchQuery, ignoreCase = true) ||
+                                v.name.contains(searchQuery, ignoreCase = true)
+                        }
                 }
             }
         }
@@ -102,6 +110,10 @@ data class PosUiState(
     /** What the next payment must cover: the selected share, else the quoted bill. */
     val payableAmount: Long?
         get() = selectedSplit?.remainingAmount ?: quote?.totalAmount
+
+    /** Currently selected external delivery channel (GoFood, GrabFood, ShopeeFood), or null for direct walk-in/dine-in. */
+    val selectedSalesChannel: PosSalesChannel?
+        get() = salesChannels.firstOrNull { it.id == selectedSalesChannelId }
 }
 
 /** One unit of a sent tab line, waiting for a guest when the bill is split by item. */

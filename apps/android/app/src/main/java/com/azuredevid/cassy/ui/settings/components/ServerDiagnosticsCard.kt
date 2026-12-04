@@ -30,6 +30,10 @@ import com.azuredevid.cassy.R
 import com.azuredevid.cassy.ui.designsystem.CassyDimens
 import com.azuredevid.cassy.ui.settings.ServerConfigUiState
 import com.azuredevid.cassy.ui.theme.CassyPandan
+import com.azuredevid.cassy.ui.theme.statusErrBg
+import com.azuredevid.cassy.ui.theme.statusErrFg
+import com.azuredevid.cassy.ui.theme.statusOkBg
+import com.azuredevid.cassy.ui.theme.statusOkFg
 
 @Composable
 fun ConnectionDiagnosticsBox(
@@ -39,14 +43,14 @@ fun ConnectionDiagnosticsBox(
     val isConnected = state.probeStatusOk == true
     val isFailed = state.probeStatusOk == false
     val bgColor = when {
-        isConnected -> Color(0xFFE6F4EA)
-        isFailed -> Color(0xFFFDECEA)
-        else -> Color(0xFFEAF3EE)
+        isConnected -> statusOkBg()
+        isFailed -> statusErrBg()
+        else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val borderColor = when {
-        isConnected -> Color(0xFF4CAF50)
-        isFailed -> Color(0xFFE57373)
-        else -> Color(0xFFB7DEC8)
+        isConnected -> statusOkFg().copy(alpha = 0.4f)
+        isFailed -> statusErrFg().copy(alpha = 0.4f)
+        else -> MaterialTheme.colorScheme.outline
     }
     val statusText = when {
         state.isTesting -> stringResource(R.string.server_config_diag_status_testing)
@@ -93,8 +97,8 @@ fun ConnectionDiagnosticsBox(
                     else -> Icons.Rounded.Sync
                 }
                 val tint = when {
-                    isConnected -> Color(0xFF1B5E20)
-                    isFailed -> Color(0xFFB71C1C)
+                    isConnected -> statusOkFg()
+                    isFailed -> statusErrFg()
                     else -> CassyPandan
                 }
                 Icon(
@@ -107,7 +111,7 @@ fun ConnectionDiagnosticsBox(
                     text = stringResource(R.string.server_config_diag_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF17211E)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -120,13 +124,13 @@ fun ConnectionDiagnosticsBox(
                 DiagnosticMetricCell(
                     label = stringResource(R.string.server_config_diag_overline_status),
                     value = statusText,
-                    valueColor = Color(0xFF17211E),
+                    valueColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 DiagnosticMetricCell(
                     label = stringResource(R.string.server_config_diag_overline_security),
                     value = securityPolicyText,
-                    valueColor = Color(0xFF17211E),
+                    valueColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1.35f)
                 )
             }
@@ -136,7 +140,11 @@ fun ConnectionDiagnosticsBox(
             DiagnosticMetricCell(
                 label = stringResource(R.string.server_config_diag_overline_verified),
                 value = lastVerifiedText,
-                valueColor = if (state.lastVerifiedEndpoint != null) Color(0xFF17211E) else Color(0xFF6B7873)
+                valueColor = if (state.lastVerifiedEndpoint != null) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }
@@ -158,7 +166,7 @@ private fun DiagnosticMetricCell(
             style = MaterialTheme.typography.labelSmall,
             letterSpacing = 0.8.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF4A5A54)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = value,

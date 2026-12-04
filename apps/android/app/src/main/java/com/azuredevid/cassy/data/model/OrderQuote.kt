@@ -17,11 +17,13 @@ data class OrderQuote(
 @Serializable
 data class OrderQuoteRequest(
     @SerialName("order_type") val orderType: String,
+    @SerialName("sales_channel_id") val salesChannelId: String? = null,
     val items: List<OrderQuoteItem>
 )
 
 @Serializable
 data class OrderQuoteItem(
     @SerialName("product_id") val productId: String,
+    @SerialName("variant_id") val variantId: String? = null,
     val quantity: Int
 )

@@ -25,11 +25,15 @@ internal class PosTabCoordinator(
     fun applyTabOrder(stateFlow: MutableStateFlow<PosUiState>, tab: PosOrder) {
         stateFlow.update { state ->
             val products = state.allProducts.associateBy { it.id }
-            val sent = tab.items.groupBy { it.productId }.mapNotNull { (productId, lines) ->
-                products[productId]?.let {
+            val sent = tab.items.groupBy { "${it.productId}:${it.snapshotName}" }.mapNotNull { (_, lines) ->
+                val sample = lines.first()
+                sample.productId?.let { pid -> products[pid] }?.let { prod ->
+                    val unitPrice = sample.snapshotPrice.takeIf { it > 0L } ?: prod.basePriceIdr
                     CartItem(
-                        product = it,
+                        product = prod,
                         quantity = lines.sumOf { l -> l.quantity },
+                        notes = sample.notes,
+                        unitPriceIdr = unitPrice,
                         isSentToKitchen = true,
                         sentLines = lines
                     )
@@ -56,7 +60,7 @@ internal class PosTabCoordinator(
         repo.submitRound(
             orderId = tabId,
             idempotencyKey = roundKey,
-            items = unsent.map { CreatePosOrderItemInput(it.product.id, it.quantity, it.notes) }
+            items = unsent.map { CreatePosOrderItemInput(it.product.id, it.quantity, it.notes, it.variantId) }
         ).getOrElse { return Result.failure(it) }
         stateFlow.update { state ->
             state.copy(

@@ -54,7 +54,8 @@ data class ProductUpsertInput(
     val prepStation: String,
     val isAvailable: Boolean = true,
     val basePriceIdr: Long? = null,
-    val defaultVariantName: String = "Reguler"
+    val defaultVariantName: String = "Reguler",
+    val defaultVariantSku: String = ""
 )
 
 data class VariantUpsertInput(

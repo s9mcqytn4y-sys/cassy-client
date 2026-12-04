@@ -9,7 +9,7 @@ const tokens = JSON.parse(fs.readFileSync(path.join(here, "tokens.json"), "utf8"
 const { cassyLight, cassyDark } = tokens.themes;
 
 // Guest app names (globals.css) for each semantic token. The guest primary is the neutral ink fallback
-// (PRD v4 Q9); the outlet colour replaces it at runtime. The focus ring stays ink so any outlet colour keeps it visible.
+// (PRD v4 Q9); the outlet colour replaces it at runtime. Cassy's own pages (/, /legal) use --cassy-primary.
 const webVars = (t) => [
   ["--bg-canvas", t.bgCanvas],
   ["--bg-surface", t.bgSurface],
@@ -18,9 +18,12 @@ const webVars = (t) => [
   ["--text-secondary", t.textSecondary],
   ["--border-subtle", t.borderSubtle],
   ["--border-strong", t.borderStrong],
+  ["--cassy-primary", t.brandPrimary],
+  ["--cassy-on-primary", t.brandOnPrimary],
   ["--brand-primary", t.guestPrimary],
   ["--brand-on-primary", t.guestOnPrimary],
   ["--brand-accent", t.brandAccent],
+  ["--brand-on-accent", t.brandOnAccent],
   ["--brand-accent-text", t.brandAccentText],
   ["--state-ok-bg", t.okBg],
   ["--state-ok-fg", t.okFg],
@@ -30,7 +33,7 @@ const webVars = (t) => [
   ["--state-err-fg", t.errFg],
   ["--state-info-bg", t.infoBg],
   ["--state-info-fg", t.infoFg],
-  ["--focus-ring", t.textPrimary]
+  ["--focus-ring", t.focusRing]
 ];
 
 const block = (selector, t) => `${selector} {\n${webVars(t).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;

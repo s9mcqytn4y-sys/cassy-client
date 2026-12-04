@@ -1,8 +1,14 @@
-const CACHE_NAME = "cassy-guest-shell-v2";
+const CACHE_NAME = "cassy-guest-shell-v3";
 const STATIC_SHELL_ASSETS = [
   "/manifest.webmanifest",
   "/AndroidChrome192.png",
-  "/AndroidChrome512.png"
+  "/AndroidChrome512.png",
+  "/brand/states/state-404.svg",
+  "/brand/states/state-503.svg",
+  "/brand/states/state-offline.svg",
+  "/brand/states/state-expired.svg",
+  "/brand/states/state-refund.svg",
+  "/brand/states/state-empty-cart.svg"
 ];
 
 self.addEventListener("install", (event) => {

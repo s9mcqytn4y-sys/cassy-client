@@ -8,8 +8,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.QrCode2
@@ -50,6 +53,7 @@ internal fun PosOrderActionButtons(
     splitBillEnabled: Boolean,
     canReopenClosedTab: Boolean,
     hasLastSettledOrder: Boolean,
+    lastSettledNeedsServe: Boolean = false,
     onOpenDrawerKick: () -> Unit,
     onSendToKitchen: () -> Unit,
     onOpenCashModal: () -> Unit,
@@ -58,13 +62,29 @@ internal fun PosOrderActionButtons(
     onOpenSplitBill: () -> Unit,
     onOpenOpenBills: () -> Unit,
     onReopenClosedTab: () -> Unit,
+    onParkTab: () -> Unit = {},
+    onServeLastOrder: () -> Unit = {},
     onOpenDigitalReceipt: () -> Unit,
+    onOpenRefundOrder: () -> Unit = {},
+    selectedSalesChannelName: String? = null,
+    isPlatformRefValid: Boolean = false,
+    onSubmitPlatformPayment: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
     ) {
+        if (selectedTableId != null && !isCartLocked && !canReopenClosedTab) {
+            CassySecondaryButton(
+                text = stringResource(R.string.pos_btn_park_tab),
+                onClick = onParkTab,
+                enabled = !isSubmittingOrder,
+                icon = Icons.Rounded.PauseCircleOutline,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (canReopenClosedTab) {
             CassyTonalButton(
                 text = stringResource(R.string.pos_btn_reopen_tab),
@@ -97,29 +117,41 @@ internal fun PosOrderActionButtons(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
-        ) {
+        if (selectedSalesChannelName != null) {
             CassyPrimaryButton(
-                text = stringResource(R.string.btn_pay_cash),
-                onClick = onOpenCashModal,
-                enabled = quote != null && cart.isNotEmpty() && !isCartLocked,
-                icon = Icons.Rounded.Payments,
+                text = stringResource(R.string.pos_btn_pay_platform, selectedSalesChannelName),
+                onClick = onSubmitPlatformPayment,
+                enabled = isShiftOpen && quote != null && cart.isNotEmpty() && isPlatformRefValid && !isCartLocked && !isSubmittingOrder,
+                loading = isSubmittingOrder,
+                icon = Icons.Rounded.CheckCircle,
                 height = CassyDimens.ButtonHeightTall,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
+            ) {
+                CassyPrimaryButton(
+                    text = stringResource(R.string.btn_pay_cash),
+                    onClick = onOpenCashModal,
+                    enabled = isShiftOpen && quote != null && cart.isNotEmpty() && !isCartLocked && !isSubmittingOrder && !isOffline,
+                    icon = Icons.Rounded.Payments,
+                    height = CassyDimens.ButtonHeightTall,
+                    modifier = Modifier.weight(1f)
+                )
 
-            CassyPrimaryButton(
-                text = stringResource(R.string.btn_pay_qris),
-                onClick = onOpenQrisModal,
-                enabled = isShiftOpen && quote != null && cart.isNotEmpty() && !isCartLocked && !isSubmittingOrder && !isOffline,
-                icon = Icons.Rounded.QrCode2,
-                height = CassyDimens.ButtonHeightTall,
-                containerColor = MaterialTheme.colorScheme.tertiary,
-                contentColor = MaterialTheme.colorScheme.onTertiary,
-                modifier = Modifier.weight(1f)
-            )
+                CassyPrimaryButton(
+                    text = stringResource(R.string.btn_pay_qris),
+                    onClick = onOpenQrisModal,
+                    enabled = isShiftOpen && quote != null && cart.isNotEmpty() && !isCartLocked && !isSubmittingOrder && !isOffline,
+                    icon = Icons.Rounded.QrCode2,
+                    height = CassyDimens.ButtonHeightTall,
+                    containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         CassyTonalButton(
@@ -135,7 +167,7 @@ internal fun PosOrderActionButtons(
             horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
         ) {
             // A table bill is divided in splitSection when it closes; this split serves pay-first orders.
-            if (selectedTableId == null && splitBillEnabled) {
+            if (selectedTableId == null && splitBillEnabled && selectedSalesChannelName == null) {
                 CassyTonalButton(
                     text = stringResource(R.string.split_btn_split_bill),
                     onClick = onOpenSplitBill,
@@ -153,12 +185,31 @@ internal fun PosOrderActionButtons(
         }
 
         if (hasLastSettledOrder && cart.isEmpty()) {
-            CassySecondaryButton(
-                text = stringResource(R.string.pos_btn_send_digital_receipt),
-                onClick = onOpenDigitalReceipt,
-                icon = Icons.AutoMirrored.Rounded.Send,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (lastSettledNeedsServe) {
+                CassyPrimaryButton(
+                    text = stringResource(R.string.pos_btn_mark_served),
+                    onClick = onServeLastOrder,
+                    icon = Icons.Rounded.CheckCircle,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
+            ) {
+                CassySecondaryButton(
+                    text = stringResource(R.string.pos_btn_send_digital_receipt),
+                    onClick = onOpenDigitalReceipt,
+                    icon = Icons.AutoMirrored.Rounded.Send,
+                    modifier = Modifier.weight(1f)
+                )
+                CassySecondaryButton(
+                    text = stringResource(R.string.pos_btn_refund_last_order),
+                    onClick = onOpenRefundOrder,
+                    icon = Icons.Rounded.CurrencyExchange,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -172,13 +223,18 @@ internal fun PosTableSelectionDialog(
     rupiahFormat: NumberFormat,
     onTableNameChanged: (String) -> Unit,
     onTableSelected: (PosTable) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onCloseSession: ((sessionId: String) -> Unit)? = null,
+    onMoveSession: ((sessionId: String, toTableId: String) -> Unit)? = null,
+    onMergeSession: ((sessionId: String, targetSessionId: String) -> Unit)? = null,
+    onSplitSession: ((sessionId: String, tableId: String) -> Unit)? = null,
+    onExtendSession: ((sessionId: String, minutes: Int) -> Unit)? = null
 ) {
     var draft by remember(tableName) { mutableStateOf(tableName) }
     CassyModalDialog(
         title = stringResource(R.string.order_table_dialog_title),
         icon = Icons.Rounded.TableRestaurant,
-        maxWidth = CassyDimens.ModalWidthStandard,
+        maxWidth = CassyDimens.ModalWidthWide,
         onDismissRequest = onDismiss,
         footer = {
             CassySecondaryButton(
@@ -205,7 +261,12 @@ internal fun PosTableSelectionDialog(
                 onTableSelected = {
                     onTableSelected(it)
                     onDismiss()
-                }
+                },
+                onCloseSession = onCloseSession,
+                onMoveSession = onMoveSession,
+                onMergeSession = onMergeSession,
+                onSplitSession = onSplitSession,
+                onExtendSession = onExtendSession
             )
             Text(
                 text = stringResource(R.string.order_table_free_text),

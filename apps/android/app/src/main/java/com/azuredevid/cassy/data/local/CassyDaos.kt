@@ -27,6 +27,18 @@ interface CatalogCacheDao {
     @Query("DELETE FROM cached_products WHERE storeSlug = :storeSlug")
     suspend fun clearProducts(storeSlug: String)
 
+    @Query("DELETE FROM cached_categories")
+    suspend fun clearAllCategories()
+
+    @Query("DELETE FROM cached_products")
+    suspend fun clearAllProducts()
+
+    @Transaction
+    suspend fun clearAll() {
+        clearAllCategories()
+        clearAllProducts()
+    }
+
     @Transaction
     suspend fun replaceSnapshot(
         storeSlug: String,
@@ -45,8 +57,20 @@ interface OfflineOrderDao {
     @Query("SELECT * FROM offline_pending_orders WHERE syncStatus = 'PENDING_SYNC' ORDER BY createdAtMs ASC")
     suspend fun getPendingOrders(): List<OfflinePendingOrderEntity>
 
+    @Query("SELECT * FROM offline_pending_orders WHERE storeSlug = :storeSlug AND syncStatus = 'PENDING_SYNC' ORDER BY createdAtMs ASC")
+    suspend fun getPendingOrdersForStore(storeSlug: String): List<OfflinePendingOrderEntity>
+
     @Query("SELECT COUNT(*) FROM offline_pending_orders WHERE syncStatus = 'PENDING_SYNC'")
     fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM offline_pending_orders WHERE storeSlug = :storeSlug AND syncStatus = 'PENDING_SYNC'")
+    fun observePendingCountForStore(storeSlug: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM offline_pending_orders WHERE syncStatus = 'PENDING_SYNC'")
+    suspend fun countPending(): Int
+
+    @Query("SELECT COUNT(*) FROM offline_pending_orders WHERE storeSlug = :storeSlug AND syncStatus = 'PENDING_SYNC'")
+    suspend fun countPendingForStore(storeSlug: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(order: OfflinePendingOrderEntity)
@@ -56,4 +80,7 @@ interface OfflineOrderDao {
 
     @Query("DELETE FROM offline_pending_orders WHERE syncStatus = 'SYNCED' AND createdAtMs < :olderThanMs")
     suspend fun pruneSynced(olderThanMs: Long)
+
+    @Query("DELETE FROM offline_pending_orders WHERE storeSlug = :storeSlug")
+    suspend fun deleteByStore(storeSlug: String)
 }

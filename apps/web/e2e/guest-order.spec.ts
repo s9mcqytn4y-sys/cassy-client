@@ -501,7 +501,7 @@ test.describe("bagi tagihan (W13, di belakang split_enabled)", () => {
   test("tanpa flag, keranjang tidak menawarkan bagi rata", async ({ page }) => {
     await mockStore(page);
     await addAndOpenCart(page);
-    await expect(page.getByRole("checkbox", { name: "Bagi rata" })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Bagi rata" })).toHaveCount(0);
   });
 
   test("dengan flag: bagi tiga, tanpa membuat QR pembayaran, status per bagian terlihat", async ({ page }) => {
@@ -526,7 +526,7 @@ test.describe("bagi tagihan (W13, di belakang split_enabled)", () => {
       return r.fulfill(json({ splits: [1, 2, 3].map((n) => ({ split_number: n, status: n === 1 && firstPaid ? "paid" : "unpaid" })) }));
     });
     await addAndOpenCart(page);
-    await page.getByRole("checkbox", { name: "Bagi rata" }).check();
+    await page.getByRole("radio", { name: "Bagi rata" }).click();
     await page.getByRole("button", { name: "Tambah Jumlah orang" }).click();
     await page.getByRole("button", { name: "Bagi tagihan Rp 28.750" }).click();
 
@@ -539,7 +539,7 @@ test.describe("bagi tagihan (W13, di belakang split_enabled)", () => {
     await expect(shares.nth(1).getByRole("link", { name: "Bayar bagian ini" })).toHaveAttribute("href", /\/bagian\/tok2$/);
 
     await shares.nth(2).getByRole("button", { name: "Tampilkan QR" }).click();
-    await expect(shares.nth(2).getByTestId("split-qr-code").locator("svg")).toBeVisible();
+    await expect(shares.nth(2).getByTestId("split-qr-code").locator("svg").first()).toBeVisible();
 
     firstPaid = true;
     await expect(shares.nth(0)).toContainText("Lunas", { timeout: 8000 });
@@ -693,6 +693,115 @@ test("paket bundle memvalidasi semua slot dan mengirim bundle_items ke quote dan
   await page.getByRole("button", { name: "Bayar Rp 57.500" }).click();
   await expect(page.getByText("Menunggu pembayaran")).toBeVisible();
   expect(orderBody.items?.[0]?.bundle_items).toEqual(quoteBody.items?.[0]?.bundle_items);
+});
+
+test("v4/v5 UX: bottom-sheet y>0 di 390x844, dialog terpusat di 1280x800, split per item, konfirmasi batal, dan anti-spam email .con", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockStore(page, { split_enabled: true });
+  let cancelBody: unknown = null;
+  let splitPayload: unknown = null;
+  await page.route("**/api/v1/public/guest/orders", (r) => {
+    if (r.request().method() === "GET") return r.fulfill(json({ orders: [] }));
+    return r.fulfill(
+      json(
+        {
+          order: {
+            id: "o-v5",
+            order_number: "A-050",
+            items: [{ id: "oi-croissant", quantity: 2 }]
+          },
+          tracking_token: "trk-v5"
+        },
+        201
+      )
+    );
+  });
+  await page.route("**/api/v1/public/guest/orders/o-v5/splits", (r) => {
+    if (r.request().method() === "POST") {
+      splitPayload = r.request().postDataJSON();
+      return r.fulfill(
+        json(
+          {
+            links: [
+              { split_number: 1, label: "Orang 1", amount: 14375, token: "tk-s1" },
+              { split_number: 2, label: "Orang 2", amount: 14375, token: "tk-s2" }
+            ]
+          },
+          201
+        )
+      );
+    }
+    return r.fulfill(json({ splits: [{ split_number: 1, status: "unpaid" }, { split_number: 2, status: "unpaid" }] }));
+  });
+  await page.route("**/api/v1/public/guest/orders/o-v5/cancel", (r) => {
+    cancelBody = r.request().postDataJSON();
+    return r.fulfill(json({ status: "cancelled" }));
+  });
+  await page.route("**/api/v1/public/guest/ws-ticket", (r) => r.fulfill(json({}, 503)));
+  let trackedStatus = { status: "pending_payment", payment_status: "unpaid", order_number: "A-050" };
+  await page.route("**/api/v1/public/orders/track/trk-v5", (r) => r.fulfill(json(trackedStatus)));
+
+  await page.goto("/order/T1");
+  await page.getByRole("button", { name: "Tambah Croissant" }).click();
+  await page.getByRole("button", { name: "Tambah Croissant" }).click();
+  await page.getByRole("button", { name: /Lihat keranjang/ }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("[data-cart-bar]")).toHaveCount(0);
+  const mobileBox = await dialog.boundingBox();
+  expect(mobileBox).not.toBeNull();
+  expect(mobileBox!.y).toBeGreaterThan(0);
+  expect(Math.round(mobileBox!.y + mobileBox!.height)).toBeGreaterThanOrEqual(840);
+
+  // Switch to 1280x800 tablet landscape and verify modal centers horizontally
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tabletBox = await dialog.boundingBox();
+  expect(tabletBox).not.toBeNull();
+  expect(tabletBox!.x).toBeGreaterThan(200);
+
+  // Switch back to 390x844, pick Split Per item, and submit
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "Per item" }).click();
+  await page.getByRole("button", { name: /Bagi tagihan/ }).click();
+
+  await expect(page.getByRole("heading", { name: "Bagi tagihan" })).toBeVisible();
+  expect(splitPayload).toEqual({
+    strategy: "by_item",
+    splits: [
+      { label: "Orang 1", items: [{ order_item_id: "oi-croissant", quantity: 1 }] },
+      { label: "Orang 2", items: [{ order_item_id: "oi-croissant", quantity: 1 }] }
+    ]
+  });
+
+  // Self-cancel confirmation modal with reason chip
+  await page.getByRole("button", { name: "Batalkan pesanan" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Batalkan pesanan ini?");
+  await page.getByRole("button", { name: "Ingin ubah menu" }).click();
+  await page.getByRole("button", { name: "Ya, batalkan pesanan" }).click();
+  expect(cancelBody).toEqual({ reason: "Ingin ubah menu" });
+
+  // Verify email .con typo suggestion + 60s cooldown on paid view
+  trackedStatus = { status: "preparing", payment_status: "paid", order_number: "A-051" };
+  await page.route("**/api/v1/public/guest/orders", (r) =>
+    r.fulfill(json({ order: { id: "o-paid", order_number: "A-051" }, tracking_token: "trk-v5" }, 201))
+  );
+  await page.route("**/api/v1/public/guest/orders/o-paid/payments", (r) =>
+    r.fulfill(json({ payment: { id: "p-paid", qr_string: "00020101", amount: 28750 } }, 201))
+  );
+  await page.route("**/api/v1/public/guest/orders/o-paid/receipt/send", (r) => r.fulfill(json({ ok: true })));
+
+  await page.getByRole("button", { name: "Tambah Croissant" }).click();
+  await page.getByRole("button", { name: /Lihat keranjang/ }).click();
+  await page.getByRole("button", { name: /Bayar Rp/ }).click();
+  await expect(page.getByRole("heading", { name: "Pembayaran diterima" })).toBeVisible();
+
+  await page.getByLabel("Kirim struk ke email").fill("rani@gmail.con");
+  await expect(page.getByText("rani@gmail.com")).toBeVisible();
+  await page.getByRole("button", { name: "Gunakan" }).click();
+  await page.getByRole("button", { name: "Kirim" }).click();
+  await expect(page.getByText("Terkirim ke rani@gmail.com")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Kirim ulang \(\d+d\)/ })).toBeDisabled();
 });
 
 // PWA-02 (S4-Q7): after QUOTE_CHANGED the cart re-prices from the server and the retry carries the new fingerprint.

@@ -1,11 +1,14 @@
 package com.azuredevid.cassy.ui.pos
 
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +57,9 @@ data class CartItem(
     val product: CatalogProduct,
     val quantity: Int = 1,
     val notes: String = "",
+    val variantId: String? = null,
+    val variantName: String = "",
+    val unitPriceIdr: Long = product.basePriceIdr,
     val isSentToKitchen: Boolean = false,
     /** Server lines of an open tab behind this sent row; a void targets one of them by id. */
     val sentLines: List<PosOrderItem> = emptyList()
@@ -74,6 +80,7 @@ fun PosLandscapeScreen(
     onNavigateToCatalog: () -> Unit = {},
     onNavigateToKds: () -> Unit = {},
     onNavigateToTables: () -> Unit = {},
+    onNavigateToTvQueue: () -> Unit = {},
     onNavigateToPairing: () -> Unit = {},
     splitBillEnabled: Boolean = true,
     modifier: Modifier = Modifier
@@ -83,12 +90,30 @@ fun PosLandscapeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val rupiahFormat = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")) }
     var showDigitalReceiptModal by rememberSaveable { mutableStateOf(false) }
+    var showRefundOrderModal by rememberSaveable { mutableStateOf(false) }
+    var variantPickerProductId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val posState by posViewModel.uiState.collectAsStateWithLifecycle()
     val shiftState by shiftViewModel.uiState.collectAsStateWithLifecycle()
     val serviceState by serviceRequestViewModel.uiState.collectAsStateWithLifecycle()
     val voidState by tabItemVoidViewModel.uiState.collectAsStateWithLifecycle()
     val splitState by splitViewModel.uiState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        var firstStart = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                if (firstStart) {
+                    firstStart = false
+                } else {
+                    posViewModel.loadInitialData()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(tabItemVoidViewModel) {
         tabItemVoidViewModel.voided.collect { result ->
@@ -105,9 +130,17 @@ fun PosLandscapeScreen(
         val tabId = posState.activeTabId
         val line = item.sentLines.lastOrNull()
         if (!item.isSentToKitchen) {
-            posViewModel.decreaseItemQuantity(item.product.id)
+            posViewModel.decreaseCartItem(item)
         } else if (tabId != null && line != null && posState.pendingSplitId == null) {
             tabItemVoidViewModel.open(tabId, line, item.product.name)
+        }
+    }
+    val handleProductSelected: (CatalogProduct) -> Unit = { product ->
+        val availableVariants = product.variants.filter { it.available }
+        if (availableVariants.size > 1) {
+            variantPickerProductId = product.id
+        } else {
+            posViewModel.addProductToCart(product, availableVariants.firstOrNull())
         }
     }
 
@@ -168,6 +201,9 @@ fun PosLandscapeScreen(
     val categories: List<Pair<String, String>> = remember(posState.categories, context) {
         listOf("all" to context.getString(R.string.category_all)) +
             posState.categories.map { it.id to it.name }
+    }
+    val displayedProducts = remember(posState.allProducts, posState.selectedCategoryId, posState.searchQuery) {
+        posState.displayedProducts
     }
 
     Scaffold(
@@ -273,6 +309,19 @@ fun PosLandscapeScreen(
                         posViewModel.startSplitBill()
                     }
                 }
+                val handleSubmitPlatformPayment: () -> Unit = {
+                    if (!shiftState.isShiftOpen) {
+                        scope.launch {
+                            snackbarHostState.showCassySnackbar(
+                                message = context.getString(R.string.shift_required_for_payment),
+                                tone = CassyToastTone.WARNING
+                            )
+                        }
+                        shiftViewModel.openShiftModal()
+                    } else {
+                        posViewModel.submitPlatformPayment(shiftState.currentShift?.drawerId)
+                    }
+                }
 
                 if (totalWidth >= CassyDimens.PosThreeColumnBreakpoint) {
                     val catalogWidth = totalWidth - CassyDimens.PosRailWidth - CassyDimens.PosOrderPanelWidth - 2.dp
@@ -285,6 +334,7 @@ fun PosLandscapeScreen(
                             onNavigateToCatalog = onNavigateToCatalog,
                             onNavigateToKds = onNavigateToKds,
                             onNavigateToTables = onNavigateToTables,
+                            onNavigateToTvQueue = onNavigateToTvQueue,
                             onNavigateToPairing = onNavigateToPairing
                         )
 
@@ -301,7 +351,31 @@ fun PosLandscapeScreen(
                                 onOpenShiftClick = { shiftViewModel.openShiftModal() },
                                 onXReportClick = { shiftViewModel.openXReportModal() },
                                 onCashMovementClick = { shiftViewModel.openCashMovementModal() },
-                                onCloseShiftClick = { shiftViewModel.openCloseShiftModal() }
+                                onCloseShiftClick = { shiftViewModel.openCloseShiftModal() },
+                                onAddShiftToCalendarClick = {
+                                    val shift = shiftState.currentShift
+                                    val nowMs = System.currentTimeMillis()
+                                    val title = context.getString(
+                                        R.string.shift_calendar_event_title,
+                                        posState.storeName.ifBlank { "Cassy POS" },
+                                        shift?.openedByName?.ifBlank { posState.cashierName }.orEmpty()
+                                    )
+                                    val intent = Intent(Intent.ACTION_INSERT).apply {
+                                        data = CalendarContract.Events.CONTENT_URI
+                                        putExtra(CalendarContract.Events.TITLE, title)
+                                        putExtra(CalendarContract.Events.DESCRIPTION, "Shift ID: ${shift?.id.orEmpty()}")
+                                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, nowMs)
+                                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, nowMs + 8L * 3600_000L)
+                                    }
+                                    runCatching { context.startActivity(intent) }.onFailure {
+                                        scope.launch {
+                                            snackbarHostState.showCassySnackbar(
+                                                message = context.getString(R.string.shift_msg_calendar_unavailable),
+                                                tone = CassyToastTone.WARNING
+                                            )
+                                        }
+                                    }
+                                }
                             )
 
                             PosCatalogGrid(
@@ -309,13 +383,13 @@ fun PosLandscapeScreen(
                                 categories = categories,
                                 selectedCategoryId = posState.selectedCategoryId,
                                 onCategorySelected = { posViewModel.selectCategory(it) },
-                                displayedProducts = posState.displayedProducts,
+                                displayedProducts = displayedProducts,
                                 searchQuery = posState.searchQuery,
                                 onSearchQueryChange = { posViewModel.updateSearchQuery(it) },
                                 isLoadingCatalog = posState.isLoadingCatalog,
                                 catalogError = posState.catalogError?.asString(),
                                 onRetryCatalog = { posViewModel.loadInitialData() },
-                                onProductSelected = { product -> posViewModel.addProductToCart(product) },
+                                onProductSelected = handleProductSelected,
                                 rupiahFormat = rupiahFormat,
                                 modifier = Modifier.weight(1f)
                             )
@@ -333,7 +407,7 @@ fun PosLandscapeScreen(
                             isCartLocked = posState.isCartLocked,
                             isShiftOpen = shiftState.isShiftOpen,
                             isSubmittingOrder = posState.isSubmittingOrder,
-                            onIncreaseQuantity = { item -> posViewModel.increaseItemQuantity(item.product.id) },
+                            onIncreaseQuantity = { item -> posViewModel.increaseCartItem(item) },
                             onDecreaseQuantity = handleDecrease,
                             quote = posState.quote,
                             isOffline = posState.isOffline,
@@ -355,10 +429,25 @@ fun PosLandscapeScreen(
                             splitBillEnabled = splitBillEnabled,
                             canReopenClosedTab = posState.canReopenClosedTab,
                             hasLastSettledOrder = !posState.lastSettledOrderId.isNullOrBlank(),
+                            lastSettledNeedsServe = posState.lastSettledNeedsServe,
                             onReopenClosedTab = { posViewModel.reopenClosedTab() },
+                            onParkTab = { posViewModel.parkActiveTab() },
+                            onServeLastOrder = { posViewModel.serveLastSettledOrder() },
                             onOpenDigitalReceipt = { showDigitalReceiptModal = true },
+                            onOpenRefundOrder = { showRefundOrderModal = true },
+                            onCloseTableSession = { posViewModel.closeFloorSession(it) },
+                            onMoveTableSession = { s, t -> posViewModel.moveFloorSession(s, t) },
+                            onMergeTableSession = { s, target -> posViewModel.mergeFloorSession(s, target) },
+                            onSplitTableSession = { s, t -> posViewModel.splitFloorSession(s, t) },
+                            onExtendTableSession = { s, mins -> posViewModel.extendFloorSession(s, mins) },
                             onOpenSplitBill = handleOpenSplitBill,
-                            onOpenOpenBills = { splitViewModel.showOpenBills() }
+                            onOpenOpenBills = { splitViewModel.showOpenBills() },
+                            salesChannels = posState.salesChannels,
+                            selectedSalesChannelId = posState.selectedSalesChannelId,
+                            externalOrderRef = posState.externalOrderRef,
+                            onSelectSalesChannel = { posViewModel.selectSalesChannel(it) },
+                            onExternalOrderRefChanged = { posViewModel.updateExternalOrderRef(it) },
+                            onSubmitPlatformPayment = handleSubmitPlatformPayment
                         )
                     }
                 } else {
@@ -367,13 +456,13 @@ fun PosLandscapeScreen(
                         categories = categories,
                         selectedCategoryId = posState.selectedCategoryId,
                         onCategorySelected = { posViewModel.selectCategory(it) },
-                        displayedProducts = posState.displayedProducts,
+                        displayedProducts = displayedProducts,
                         searchQuery = posState.searchQuery,
                         onSearchQueryChange = { posViewModel.updateSearchQuery(it) },
                         isLoadingCatalog = posState.isLoadingCatalog,
                         catalogError = posState.catalogError?.asString(),
                         onRetryCatalog = { posViewModel.loadInitialData() },
-                        onProductSelected = { product -> posViewModel.addProductToCart(product) },
+                        onProductSelected = handleProductSelected,
                         isPrinterOnline = posState.isPrinterConfigured,
                         isShiftOpen = shiftState.isShiftOpen,
                         currentShift = shiftState.currentShift,
@@ -388,7 +477,7 @@ fun PosLandscapeScreen(
                         cart = posState.cart,
                         isCartLocked = posState.isCartLocked,
                         isSubmittingOrder = posState.isSubmittingOrder,
-                        onIncreaseQuantity = { item -> posViewModel.increaseItemQuantity(item.product.id) },
+                        onIncreaseQuantity = { item -> posViewModel.increaseCartItem(item) },
                         onDecreaseQuantity = handleDecrease,
                         quote = posState.quote,
                             isOffline = posState.isOffline,
@@ -414,11 +503,41 @@ fun PosLandscapeScreen(
                         onNavigateToPairing = onNavigateToPairing,
                         onNavigateToKds = onNavigateToKds,
                         onNavigateToTables = onNavigateToTables,
+                        onNavigateToTvQueue = onNavigateToTvQueue,
                         splitBillEnabled = splitBillEnabled,
                         canReopenClosedTab = posState.canReopenClosedTab,
                         hasLastSettledOrder = !posState.lastSettledOrderId.isNullOrBlank(),
+                        lastSettledNeedsServe = posState.lastSettledNeedsServe,
                         onReopenClosedTab = { posViewModel.reopenClosedTab() },
-                        onOpenDigitalReceipt = { showDigitalReceiptModal = true }
+                        onParkTab = { posViewModel.parkActiveTab() },
+                        onServeLastOrder = { posViewModel.serveLastSettledOrder() },
+                        onOpenDigitalReceipt = { showDigitalReceiptModal = true },
+                        onOpenRefundOrder = { showRefundOrderModal = true },
+                        onCloseTableSession = { posViewModel.closeFloorSession(it) },
+                        onMoveTableSession = { s, t -> posViewModel.moveFloorSession(s, t) },
+                        onMergeTableSession = { s, target -> posViewModel.mergeFloorSession(s, target) },
+                        onSplitTableSession = { s, t -> posViewModel.splitFloorSession(s, t) },
+                        onExtendTableSession = { s, mins -> posViewModel.extendFloorSession(s, mins) },
+                        salesChannels = posState.salesChannels,
+                        selectedSalesChannelId = posState.selectedSalesChannelId,
+                        externalOrderRef = posState.externalOrderRef,
+                        onSelectSalesChannel = { posViewModel.selectSalesChannel(it) },
+                        onExternalOrderRefChanged = { posViewModel.updateExternalOrderRef(it) },
+                        onSubmitPlatformPayment = handleSubmitPlatformPayment
+                    )
+                }
+            }
+
+            variantPickerProductId?.let { targetId ->
+                posState.allProducts.firstOrNull { it.id == targetId }?.let { pickerProduct ->
+                    PosVariantPickerDialog(
+                        product = pickerProduct,
+                        rupiahFormat = rupiahFormat,
+                        onConfirm = { variant, notes ->
+                            posViewModel.addProductToCart(pickerProduct, variant, notes)
+                            variantPickerProductId = null
+                        },
+                        onDismiss = { variantPickerProductId = null }
                     )
                 }
             }
@@ -436,14 +555,102 @@ fun PosLandscapeScreen(
                 splitViewModel = splitViewModel,
                 rupiahFormat = rupiahFormat,
                 showDigitalReceiptModal = showDigitalReceiptModal,
-                onDismissDigitalReceiptModal = { showDigitalReceiptModal = false }
+                onDismissDigitalReceiptModal = { showDigitalReceiptModal = false },
+                showRefundOrderModal = showRefundOrderModal,
+                onDismissRefundOrderModal = { showRefundOrderModal = false }
             )
         }
     }
 }
 
 /** Request body for the server quote; order types follow the API (dine_in, takeaway). */
-internal fun quoteRequestOf(cart: List<CartItem>, orderType: String) = OrderQuoteRequest(
-    orderType = if (orderType == "DINE-IN") "dine_in" else "takeaway",
-    items = cart.map { OrderQuoteItem(productId = it.product.id, quantity = it.quantity) }
+internal fun quoteRequestOf(
+    cart: List<CartItem>,
+    orderType: String,
+    salesChannelId: String? = null
+) = OrderQuoteRequest(
+    orderType = if (salesChannelId != null || orderType != "DINE-IN") "takeaway" else "dine_in",
+    salesChannelId = salesChannelId?.takeIf { it.isNotBlank() },
+    items = cart.map {
+        OrderQuoteItem(
+            productId = it.product.id,
+            variantId = it.variantId,
+            quantity = it.quantity
+        )
+    }
 )
+
+@Composable
+private fun PosVariantPickerDialog(
+    product: CatalogProduct,
+    rupiahFormat: NumberFormat,
+    onConfirm: (com.azuredevid.cassy.data.model.CatalogVariant, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val availableVariants = remember(product.variants) { product.variants.filter { it.available } }
+    val initialId = availableVariants.firstOrNull { it.isDefault }?.id ?: availableVariants.firstOrNull()?.id.orEmpty()
+    var selectedVariantId by rememberSaveable(product.id) { mutableStateOf(initialId) }
+    var itemNotes by rememberSaveable(product.id) { mutableStateOf("") }
+    val selectedVariant = availableVariants.firstOrNull { it.id == selectedVariantId }
+
+    com.azuredevid.cassy.ui.designsystem.CassyModalDialog(
+        title = product.name,
+        subtitle = androidx.compose.ui.res.stringResource(R.string.pos_variant_picker_subtitle),
+        maxWidth = CassyDimens.ModalWidthNarrow,
+        onDismissRequest = onDismiss,
+        footer = {
+            com.azuredevid.cassy.ui.designsystem.CassySecondaryButton(
+                text = androidx.compose.ui.res.stringResource(R.string.btn_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            com.azuredevid.cassy.ui.designsystem.CassyPrimaryButton(
+                text = androidx.compose.ui.res.stringResource(R.string.pos_variant_picker_add_btn),
+                enabled = selectedVariant != null,
+                onClick = { selectedVariant?.let { onConfirm(it, itemNotes) } },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    ) {
+        availableVariants.forEach { variant ->
+            val isSelected = variant.id == selectedVariantId
+            com.azuredevid.cassy.ui.designsystem.CassyCard(
+                onClick = { selectedVariantId = variant.id },
+                borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                contentPadding = CassyDimens.SpaceMd
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        androidx.compose.material3.Text(
+                            text = variant.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                        if (variant.sku.isNotBlank()) {
+                            androidx.compose.material3.Text(
+                                text = "SKU ${variant.sku}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    androidx.compose.material3.Text(
+                        text = androidx.compose.ui.res.stringResource(R.string.cash_chip_rp, rupiahFormat.format(variant.price)),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        com.azuredevid.cassy.ui.designsystem.CassyTextField(
+            value = itemNotes,
+            onValueChange = { itemNotes = it.take(120) },
+            label = androidx.compose.ui.res.stringResource(R.string.pos_variant_picker_notes_label)
+        )
+    }
+}

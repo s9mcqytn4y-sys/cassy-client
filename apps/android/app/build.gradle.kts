@@ -40,7 +40,7 @@ android {
         }
         create("prod") {
             dimension = "environment"
-            buildConfigField("String", "BASE_API_URL", "\"https://api.abbdullaziz.online\"")
+            buildConfigField("String", "BASE_API_URL", "\"https://api.cassy.id\"")
             buildConfigField("String", "PUBLIC_WEB_URL", "\"https://pos.abbdullaziz.online\"")
             buildConfigField("Boolean", "IS_DEMO_ENVIRONMENT", "false")
         }

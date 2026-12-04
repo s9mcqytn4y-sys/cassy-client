@@ -270,8 +270,8 @@ private fun ServerStatusChip(
     Surface(
         shape = RoundedCornerShape(CassyDimens.RadiusPill),
         color = when {
-            isOffline -> Color(0xFF471C1C).copy(alpha = 0.82f)
-            isWarning -> Color(0xFF4D3812).copy(alpha = 0.84f)
+            isOffline -> com.azuredevid.cassy.ui.theme.BrandStatusOfflineBg.copy(alpha = 0.82f)
+            isWarning -> com.azuredevid.cassy.ui.theme.BrandStatusWarningBg.copy(alpha = 0.84f)
             else -> BrandPanelSurface.copy(alpha = 0.78f)
         },
         border = BorderStroke(

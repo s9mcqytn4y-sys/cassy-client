@@ -162,6 +162,7 @@ function renderMarkdownBlocks(markdown: string): ReactNode {
 
 export function LegalView({ audience }: { audience: "guest" | "tenant" }) {
   const { t, locale, toggleLocale } = useLocale();
+  const languageCodes = locale === "en-US" ? "EN | ID" : "ID | EN";
   const requested = useSearchParams().get("doc");
   // Tenant documents exist in Indonesian only.
   const docLocale = audience === "tenant" ? "id-ID" : locale;
@@ -213,11 +214,11 @@ export function LegalView({ audience }: { audience: "guest" | "tenant" }) {
               <button
                 type="button"
                 onClick={toggleLocale}
-                aria-label={locale === "en-US" ? "Switch language to Indonesian" : "Ganti bahasa ke Inggris"}
+                aria-label={`${languageCodes}, ${t.switchLanguage}`}
                 className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-subtle bg-canvas px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-brand"
               >
                 <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{locale === "en-US" ? "EN | ID" : "ID | EN"}</span>
+                <span>{languageCodes}</span>
               </button>
             ) : null}
             <button

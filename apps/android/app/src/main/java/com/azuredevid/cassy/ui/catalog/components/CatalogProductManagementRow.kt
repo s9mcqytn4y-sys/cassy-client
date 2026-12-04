@@ -2,6 +2,7 @@ package com.azuredevid.cassy.ui.catalog.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -74,14 +77,15 @@ fun CatalogProductManagementRow(
                     CatalogProductHeaderInfo(
                         product = product,
                         rupiahFormat = rupiahFormat,
+                        canManage = canManage,
+                        isUploading = isUploading,
+                        onUploadPhoto = onUploadPhoto,
                         modifier = Modifier.fillMaxWidth()
                     )
                     CatalogProductActionControls(
                         isAvailable = product.isAvailable,
                         canManage = canManage,
-                        isUploading = isUploading,
                         onToggleAvailability = onToggleAvailability,
-                        onUploadPhoto = onUploadPhoto,
                         onManageVariants = onManageVariants,
                         onEdit = onEdit,
                         onArchive = onArchive,
@@ -97,14 +101,15 @@ fun CatalogProductManagementRow(
                     CatalogProductHeaderInfo(
                         product = product,
                         rupiahFormat = rupiahFormat,
+                        canManage = canManage,
+                        isUploading = isUploading,
+                        onUploadPhoto = onUploadPhoto,
                         modifier = Modifier.weight(1f)
                     )
                     CatalogProductActionControls(
                         isAvailable = product.isAvailable,
                         canManage = canManage,
-                        isUploading = isUploading,
                         onToggleAvailability = onToggleAvailability,
-                        onUploadPhoto = onUploadPhoto,
                         onManageVariants = onManageVariants,
                         onEdit = onEdit,
                         onArchive = onArchive
@@ -119,8 +124,15 @@ fun CatalogProductManagementRow(
 private fun CatalogProductHeaderInfo(
     product: CatalogProduct,
     rupiahFormat: NumberFormat,
+    canManage: Boolean,
+    isUploading: Boolean,
+    onUploadPhoto: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val defaultSku = (product.variants.firstOrNull { it.isDefault } ?: product.variants.firstOrNull())
+        ?.sku
+        ?.takeIf { it.isNotBlank() }
+
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -134,6 +146,16 @@ private fun CatalogProductHeaderInfo(
                 .background(
                     if (hasPhoto) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .then(
+                    if (canManage && !isUploading) {
+                        Modifier.clickable(
+                            onClickLabel = stringResource(R.string.catalog_btn_upload_photo),
+                            onClick = onUploadPhoto
+                        )
+                    } else {
+                        Modifier
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -146,10 +168,30 @@ private fun CatalogProductHeaderInfo(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Rounded.HideImage,
-                    contentDescription = stringResource(R.string.catalog_photo_missing),
+                    imageVector = if (canManage) Icons.Rounded.PhotoCamera else Icons.Rounded.HideImage,
+                    contentDescription = stringResource(
+                        if (canManage) R.string.catalog_btn_upload_photo else R.string.catalog_photo_missing
+                    ),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (canManage && hasPhoto) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(2.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
         }
 
@@ -183,13 +225,14 @@ private fun CatalogProductHeaderInfo(
                 product.variants.size,
                 product.variants.size
             )
+            val baseMeta = stringResource(
+                R.string.catalog_meta_format,
+                rupiahFormat.format(product.basePriceIdr),
+                product.prepStation.uppercase(),
+                variantLabel
+            )
             Text(
-                text = stringResource(
-                    R.string.catalog_meta_format,
-                    rupiahFormat.format(product.basePriceIdr),
-                    product.prepStation.uppercase(),
-                    variantLabel
-                ),
+                text = if (defaultSku != null) "$baseMeta · SKU $defaultSku" else baseMeta,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -211,9 +254,7 @@ private fun CatalogProductHeaderInfo(
 private fun CatalogProductActionControls(
     isAvailable: Boolean,
     canManage: Boolean,
-    isUploading: Boolean,
     onToggleAvailability: () -> Unit,
-    onUploadPhoto: () -> Unit,
     onManageVariants: () -> Unit,
     onEdit: () -> Unit,
     onArchive: () -> Unit,
@@ -224,28 +265,7 @@ private fun CatalogProductActionControls(
         verticalArrangement = Arrangement.Center,
         horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
     ) {
-        Box(
-            modifier = Modifier
-                .defaultMinSize(
-                    minWidth = CassyDimens.TouchTargetMin,
-                    minHeight = CassyDimens.TouchTargetMin
-                )
-                .semantics(mergeDescendants = true) {},
-            contentAlignment = Alignment.Center
-        ) {
-            Switch(
-                checked = isAvailable,
-                onCheckedChange = { onToggleAvailability() }
-            )
-        }
-
         if (canManage) {
-            CassySecondaryButton(
-                text = stringResource(R.string.catalog_btn_upload_photo),
-                onClick = onUploadPhoto,
-                enabled = !isUploading,
-                icon = Icons.Rounded.PhotoCamera
-            )
             CassySecondaryButton(
                 text = stringResource(R.string.catalog_btn_variants),
                 onClick = onManageVariants,
@@ -275,6 +295,21 @@ private fun CatalogProductActionControls(
                     contentDescription = stringResource(R.string.catalog_btn_archive)
                 )
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = CassyDimens.TouchTargetMin,
+                    minHeight = CassyDimens.TouchTargetMin
+                )
+                .semantics(mergeDescendants = true) {},
+            contentAlignment = Alignment.Center
+        ) {
+            Switch(
+                checked = isAvailable,
+                onCheckedChange = { onToggleAvailability() }
+            )
         }
     }
 }

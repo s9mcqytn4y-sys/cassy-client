@@ -148,20 +148,31 @@ private fun SplitPlanContent(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm), modifier = Modifier.fillMaxWidth()) {
-            val equal = mode == PlanMode.EQUAL
-            if (equal) {
-                CassyPrimaryButton(text = stringResource(R.string.split_mode_equal), onClick = {}, modifier = Modifier.weight(1f))
-                CassySecondaryButton(text = stringResource(R.string.split_mode_by_item), onClick = { mode = PlanMode.BY_ITEM }, modifier = Modifier.weight(1f))
-            } else {
-                CassySecondaryButton(text = stringResource(R.string.split_mode_equal), onClick = { mode = PlanMode.EQUAL }, modifier = Modifier.weight(1f))
-                CassyPrimaryButton(text = stringResource(R.string.split_mode_by_item), onClick = {}, modifier = Modifier.weight(1f))
-            }
+        com.azuredevid.cassy.ui.designsystem.CassySegmentedControl(
+            options = listOf(
+                PlanMode.EQUAL to stringResource(R.string.split_mode_equal),
+                PlanMode.BY_ITEM to stringResource(R.string.split_mode_by_item)
+            ),
+            selectedKey = mode,
+            onSelect = { mode = it },
+            enabled = !isBusy
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceMd)) {
+            Text(text = stringResource(R.string.split_people_label), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            com.azuredevid.cassy.ui.designsystem.CassyQuantityStepper(
+                valueText = people.toString(),
+                onDecrement = {
+                    val next = people - 1
+                    people = next
+                    assignment.entries.removeAll { it.value > next }
+                },
+                onIncrement = { people += 1 },
+                decrementDescription = stringResource(R.string.split_people_decrease),
+                incrementDescription = stringResource(R.string.split_people_increase),
+                decrementEnabled = !isBusy && people > MIN_PEOPLE,
+                incrementEnabled = !isBusy && people < MAX_PEOPLE
+            )
         }
-        PeopleStepper(people = people, onChange = { next ->
-            people = next
-            assignment.entries.removeAll { it.value > next }
-        })
         if (mode == PlanMode.BY_ITEM) {
             Text(text = stringResource(R.string.split_by_item_hint), style = MaterialTheme.typography.bodyMedium)
             bill.order.items.forEach { item ->
@@ -197,25 +208,6 @@ private fun SplitPlanContent(
             },
             modifier = Modifier.fillMaxWidth()
         )
-    }
-}
-
-@Composable
-private fun PeopleStepper(people: Int, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceMd)) {
-        Text(text = stringResource(R.string.split_people_label), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        FilledTonalIconButton(onClick = { onChange(people - 1) }, enabled = people > MIN_PEOPLE, modifier = Modifier.heightIn(min = 48.dp)) {
-            Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.split_people_decrease))
-        }
-        Text(
-            text = people.toString(),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        FilledTonalIconButton(onClick = { onChange(people + 1) }, enabled = people < MAX_PEOPLE, modifier = Modifier.heightIn(min = 48.dp)) {
-            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.split_people_increase))
-        }
     }
 }
 

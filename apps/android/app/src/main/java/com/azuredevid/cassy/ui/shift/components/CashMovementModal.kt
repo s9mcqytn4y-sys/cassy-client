@@ -196,12 +196,10 @@ fun CashMovementModal(
             }
         }
 
-        CassyTextField(
-            value = amountInput,
-            onValueChange = onAmountChanged,
-            label = stringResource(R.string.shift_movement_custom_amount),
-            placeholder = "0",
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        com.azuredevid.cassy.ui.designsystem.CassyRupiahTextField(
+            valueDigits = amountInput,
+            onValueDigitsChange = onAmountChanged,
+            label = stringResource(R.string.shift_movement_custom_amount)
         )
 
         CassyTextField(

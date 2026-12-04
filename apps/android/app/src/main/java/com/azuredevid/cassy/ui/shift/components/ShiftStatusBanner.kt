@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,7 @@ fun ShiftStatusBanner(
     onXReportClick: () -> Unit = {},
     onCashMovementClick: () -> Unit,
     onCloseShiftClick: () -> Unit,
+    onAddShiftToCalendarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rupiahFormatter = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
@@ -72,45 +74,53 @@ fun ShiftStatusBanner(
             color = statusOkBg(),
             border = BorderStroke(1.dp, okFg.copy(alpha = 0.28f))
         ) {
-            BoxWithConstraints(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CassyDimens.SpaceMd, vertical = CassyDimens.SpaceSm)
+                    .padding(horizontal = CassyDimens.SpaceMd, vertical = CassyDimens.SpaceSm),
+                verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
             ) {
-                val isCompact = maxWidth < ShiftBannerCompactBreakpoint
-                val infoContent: @Composable (Modifier) -> Unit = { infoModifier ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm),
-                        modifier = infoModifier
-                    ) {
-                        CassyStatusBadge(
-                            text = stringResource(R.string.shift_banner_id_format, shortId),
-                            tone = CassyToastTone.SUCCESS,
-                            icon = Icons.Rounded.AccountBalanceWallet
-                        )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm),
+                    verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
+                ) {
+                    CassyStatusBadge(
+                        text = stringResource(R.string.shift_banner_id_format, shortId),
+                        tone = CassyToastTone.SUCCESS,
+                        icon = Icons.Rounded.AccountBalanceWallet
+                    )
 
-                        Column {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.shift_banner_cashier_label, cashierName),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = okFg
+                        )
+                        if (currentShift.expectedCash != null) {
                             Text(
-                                text = stringResource(R.string.shift_banner_cashier_label, cashierName),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = okFg
+                                text = stringResource(
+                                    R.string.shift_banner_expected_cash,
+                                    rupiahFormatter.format(currentShift.expectedCash)
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = okFg.copy(alpha = 0.85f)
                             )
-                            if (currentShift.expectedCash != null) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.shift_banner_expected_cash,
-                                        rupiahFormatter.format(currentShift.expectedCash)
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = okFg.copy(alpha = 0.85f)
-                                )
-                            }
                         }
                     }
                 }
-                val actionButtons: @Composable () -> Unit = {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs),
+                    verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
+                ) {
+                    CassySecondaryButton(
+                        text = stringResource(R.string.shift_banner_calendar_btn),
+                        onClick = onAddShiftToCalendarClick,
+                        icon = Icons.Rounded.Event,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                     CassySecondaryButton(
                         text = stringResource(R.string.shift_banner_xreport_btn),
                         onClick = onXReportClick,
@@ -127,33 +137,6 @@ fun ShiftStatusBanner(
                         text = stringResource(R.string.shift_banner_close_btn),
                         onClick = onCloseShiftClick
                     )
-                }
-
-                if (isCompact) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm)
-                    ) {
-                        infoContent(Modifier.fillMaxWidth())
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs),
-                            verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)
-                        ) {
-                            actionButtons()
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        infoContent(Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceXs)) {
-                            actionButtons()
-                        }
-                    }
                 }
             }
         }

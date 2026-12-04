@@ -27,9 +27,25 @@ interface Receipt {
 }
 
 // Receipts also come from POS orders, so the labels cover more than the guest methods.
-const METHOD: Record<string, string> = {
-  qris: "QRIS", static_qris: "QRIS", gopay: "GoPay", shopeepay: "ShopeePay", cash: "Tunai", edc: "EDC", bank_transfer: "Transfer"
-};
+function methodLabel(t: Messages, method: string): string {
+  switch (method) {
+    case "qris":
+    case "static_qris":
+      return "QRIS";
+    case "gopay":
+      return "GoPay";
+    case "shopeepay":
+      return "ShopeePay";
+    case "cash":
+      return t.methodCash;
+    case "edc":
+      return "EDC";
+    case "bank_transfer":
+      return t.methodBankTransfer;
+    default:
+      return method;
+  }
+}
 const REFRESH_MS = 20_000;
 
 // The receipt does not know the outlet's service mode, so "ready" gets a label true for both modes.
@@ -114,7 +130,7 @@ export function ReceiptView({ token, mode = "token" }: { token: string; mode?: "
     );
   }
 
-  const methods = [...new Set(receipt.payments.map((p) => METHOD[p.method] ?? p.method))];
+  const methods = [...new Set(receipt.payments.map((p) => methodLabel(t, p.method)))];
   const isPaid = receipt.payment_status?.toLowerCase() === "paid";
   return (
     <section className="mx-auto max-w-md px-5 py-8 md:max-w-lg">
@@ -134,7 +150,7 @@ export function ReceiptView({ token, mode = "token" }: { token: string; mode?: "
                 : "bg-[var(--state-warn-bg)] text-[var(--state-warn-fg)]"
             }`}
           >
-            {isPaid ? "LUNAS" : receipt.payment_status.toUpperCase()}
+            {isPaid ? t.receiptPaidBadge : receipt.payment_status.toUpperCase()}
           </span>
         </div>
 
@@ -210,7 +226,7 @@ export function ReceiptView({ token, mode = "token" }: { token: string; mode?: "
           <p>{t.receiptB2bAttribution}</p>
           <Link
             href="/legal/mitra"
-            className="mt-1 inline-flex min-h-[44px] items-center font-semibold text-brand underline underline-offset-4 hover:opacity-80"
+            className="mt-1 inline-flex min-h-[48px] items-center font-semibold text-brand underline underline-offset-4 hover:opacity-80"
           >
             {t.receiptB2bCta}
           </Link>

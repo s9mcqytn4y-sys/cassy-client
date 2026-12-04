@@ -1,6 +1,7 @@
 // Run with: node --experimental-strip-types src/features/order/cart.test.mjs
 import assert from "node:assert/strict";
-import { cartReducer, optionNames, toOrderItems } from "./cart.ts";
+import { buildByItemSplits, cartReducer, optionNames, splitUnitKey, toOrderItems } from "./cart.ts";
+import { suggestEmailCorrection } from "../../lib/sanitize.ts";
 import { checkoutMessageKey, isFinal, moneyTaken, orderPhase, progressStep, readActiveOrder, reconnectDelay, safeDeeplink, writeActiveOrder } from "./status.ts";
 import { menuSections, pickSmartPairings } from "./menu.ts";
 
@@ -186,3 +187,77 @@ assert.deepEqual(
   "prefers server recommended_product_ids in order and skips unavailable recommended items"
 );
 assert.deepEqual(pickSmartPairings(catalog, [], 2), [], "empty cart returns no pairings");
+
+// Email domain typo detector (.con -> .com, gmial.com -> gmail.com, valid untouched).
+assert.equal(suggestEmailCorrection("budi@gmail.con"), "budi@gmail.com");
+assert.equal(suggestEmailCorrection("sari@gmial.com"), "sari@gmail.com");
+assert.equal(suggestEmailCorrection("tamu@perusahaan.con"), "tamu@perusahaan.com");
+assert.equal(suggestEmailCorrection("budi@gmail.com"), null);
+assert.equal(suggestEmailCorrection("not-an-email"), null);
+
+// By-item split unit allocation: round-robin defaults + explicit unit overrides preserve exact item quantities.
+const splitLines = [
+  { key: "line-latte", productId: "c1", name: "Latte", options: [], quantity: 2, notes: "" },
+  { key: "line-cake", productId: "p1", name: "Cake", options: [], quantity: 1, notes: "" }
+];
+const orderItems = [
+  { id: "oi-1", quantity: 2 },
+  { id: "oi-2", quantity: 1 }
+];
+assert.deepEqual(
+  buildByItemSplits(splitLines, orderItems, 2, {}, "Orang {n}"),
+  [
+    { label: "Orang 1", items: [{ order_item_id: "oi-1", quantity: 1 }, { order_item_id: "oi-2", quantity: 1 }] },
+    { label: "Orang 2", items: [{ order_item_id: "oi-1", quantity: 1 }] }
+  ]
+);
+assert.deepEqual(
+  buildByItemSplits(splitLines, orderItems, 2, { [splitUnitKey("line-latte", 0)]: 1, [splitUnitKey("line-latte", 1)]: 1, [splitUnitKey("line-cake", 0)]: 0 }, "Orang {n}"),
+  [
+    { label: "Orang 1", items: [{ order_item_id: "oi-2", quantity: 1 }] },
+    { label: "Orang 2", items: [{ order_item_id: "oi-1", quantity: 2 }] }
+  ]
+);
+
+// Expanded bundle items in by_item splits stay mapped to the person who picked the bundle.
+const bundleSplitLines = [
+  {
+    key: "line-bundle",
+    productId: "b1",
+    name: "Paket Hemat",
+    options: [],
+    bundleItems: [
+      { slotId: "s1", productId: "c1", options: [] },
+      { slotId: "s2", productId: "p1", options: [] }
+    ],
+    quantity: 1,
+    notes: ""
+  },
+  { key: "line-tea", productId: "t1", name: "Es Teh", options: [], quantity: 1, notes: "" }
+];
+assert.deepEqual(
+  buildByItemSplits(
+    bundleSplitLines,
+    [
+      { id: "oi-b-parent", quantity: 1, parent_order_item_id: null },
+      { id: "oi-b-child1", quantity: 1, parent_order_item_id: "oi-b-parent" },
+      { id: "oi-b-child2", quantity: 1, parent_order_item_id: "oi-b-parent" },
+      { id: "oi-tea", quantity: 1, parent_order_item_id: null }
+    ],
+    2,
+    { [splitUnitKey("line-bundle", 0)]: 0, [splitUnitKey("line-tea", 0)]: 1 },
+    "Orang {n}"
+  ),
+  [
+    {
+      label: "Orang 1",
+      items: [
+        { order_item_id: "oi-b-parent", quantity: 1 },
+        { order_item_id: "oi-b-child1", quantity: 1 },
+        { order_item_id: "oi-b-child2", quantity: 1 }
+      ]
+    },
+    { label: "Orang 2", items: [{ order_item_id: "oi-tea", quantity: 1 }] }
+  ]
+);
+console.log("all unit tests ok");

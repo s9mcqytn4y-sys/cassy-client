@@ -77,26 +77,32 @@ export function useQuote(slug: string | undefined, lines: CartLine[]) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
+    abortRef.current?.abort();
     const id = ++requestId.current;
     if (!slug || lines.length === 0) {
+      abortRef.current = null;
       setQuote(null);
       setFailed(false);
       setLoading(false);
       return;
     }
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     try {
       const result = await apiFetch<Quote>(`/api/v1/public/stores/${encodeURIComponent(slug)}/orders/quote`, {
         method: "POST",
-        body: { order_type: "dine_in", items: toOrderItems(lines) }
+        body: { order_type: "dine_in", items: toOrderItems(lines) },
+        signal: controller.signal
       });
-      if (id !== requestId.current) return;
+      if (id !== requestId.current || controller.signal.aborted) return;
       setQuote(result);
       setFailed(false);
-    } catch {
-      if (id !== requestId.current) return;
+    } catch (err) {
+      if (id !== requestId.current || (err instanceof DOMException && err.name === "AbortError")) return;
       setQuote(null);
       setFailed(true);
     } finally {
@@ -106,7 +112,10 @@ export function useQuote(slug: string | undefined, lines: CartLine[]) {
 
   useEffect(() => {
     const timer = setTimeout(() => void refresh(), 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      abortRef.current?.abort();
+    };
   }, [refresh]);
 
   return { quote, failed, loading, refresh };
@@ -166,6 +175,7 @@ export function useOrderProgress(trackingToken: string | null) {
       }
     };
     pollRef.current = poll;
+    let lastSeq = 0;
     const reconnectLater = () => {
       if (!stopped) retry = setTimeout(() => void connect(), reconnectDelay(attempt++));
     };
@@ -174,13 +184,27 @@ export function useOrderProgress(trackingToken: string | null) {
         const { ticket } = await apiFetch<{ ticket: string }>("/api/v1/public/guest/ws-ticket", { method: "POST", body: {} });
         if (stopped) return;
         const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-        socket = new WebSocket(`${scheme}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
+        const seqParam = lastSeq > 0 ? `&last_seq=${lastSeq}` : "";
+        socket = new WebSocket(`${scheme}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}${seqParam}`);
         socket.onopen = () => {
           attempt = 0;
         };
-        socket.onmessage = () => void poll();
+        socket.onmessage = (ev) => {
+          try {
+            const frame = JSON.parse(String(ev.data)) as { seq?: unknown };
+            if (typeof frame?.seq === "number" && frame.seq > lastSeq) {
+              lastSeq = frame.seq;
+            }
+          } catch {
+            // Non-JSON frame.
+          }
+          void poll();
+        };
         socket.onclose = reconnectLater;
-      } catch {
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          return;
+        }
         reconnectLater();
       }
     };

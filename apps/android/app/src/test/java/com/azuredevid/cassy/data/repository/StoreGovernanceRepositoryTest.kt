@@ -65,7 +65,9 @@ class StoreGovernanceRepositoryTest {
                 "is_enabled": true,
                 "fallback_static_qris_enabled": true,
                 "validation_status": "verified",
-                "last_verified_at": "2026-11-14T01:00:00Z"
+                "last_verified_at": "2026-11-14T01:00:00Z",
+                "connection_verified_at": "2026-11-14T01:01:00Z",
+                "webhook_verified_at": "2026-11-14T01:03:00Z"
             }
         """.trimIndent()
 
@@ -82,7 +84,8 @@ class StoreGovernanceRepositoryTest {
         assertEquals(MidtransEnvironment.SANDBOX, creds.environment)
         assertEquals("SB-Mid-client-sample123456", creds.clientKey)
         assertEquals("verified", creds.validationStatus)
-        assertEquals("2026-11-14T01:00:00Z", creds.lastVerifiedAt)
+        assertEquals("2026-11-14T01:01:00Z", creds.connectionVerifiedAt)
+        assertEquals("2026-11-14T01:03:00Z", creds.webhookVerifiedAt)
         assertTrue(creds.isEnabled)
         assertTrue(creds.fallbackStaticQrisEnabled)
     }

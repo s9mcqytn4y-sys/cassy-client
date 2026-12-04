@@ -40,10 +40,12 @@ class KtorTableManagementRepository(
     private fun tableUrl(id: String, action: String = ""): String =
         tablesUrl("/" + id.encodeURLPathPart() + action)
 
-    override suspend fun listTables(): Result<List<TableEntry>> =
+    override suspend fun listTables(): Result<List<TableEntry>> = listTables(includeArchived = false)
+
+    override suspend fun listTables(includeArchived: Boolean): Result<List<TableEntry>> =
         call(
             fallbackMessage = "Gagal memuat daftar meja.",
-            request = { httpClient.get(tablesUrl()) },
+            request = { httpClient.get(tablesUrl(if (includeArchived) "?include_archived=true" else "")) },
             decode = { it.body<TableBoardResponseDto>().tables.map(TableDto::toDomain) }
         )
 
@@ -76,6 +78,13 @@ class KtorTableManagementRepository(
             fallbackMessage = "Gagal mengarsipkan meja.",
             request = { httpClient.post(tableUrl(id, "/archive")) },
             decode = { }
+        )
+
+    override suspend fun unarchiveTable(id: String): Result<TableEntry> =
+        call(
+            fallbackMessage = "Gagal memulihkan meja.",
+            request = { httpClient.post(tableUrl(id, "/unarchive")) },
+            decode = { it.body<TableDto>().toDomain() }
         )
 
     override suspend fun rotateQr(id: String): Result<TableEntry> =

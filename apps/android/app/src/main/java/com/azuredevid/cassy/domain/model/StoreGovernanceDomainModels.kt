@@ -28,7 +28,8 @@ data class PaymentCredentials(
     val isEnabled: Boolean,
     val fallbackStaticQrisEnabled: Boolean,
     val validationStatus: String = "",
-    val lastVerifiedAt: String? = null
+    val connectionVerifiedAt: String? = null,
+    val webhookVerifiedAt: String? = null
 )
 
 data class DayOperatingHours(
@@ -71,7 +72,8 @@ data class PaymentCredentialInput(
     val serverKey: String,
     val isEnabled: Boolean = true,
     val fallbackStaticQrisEnabled: Boolean = true,
-    val verifyLive: Boolean = false
+    val verifyLive: Boolean = false,
+    val signatureSecretKey: String? = null
 )
 
 data class StoreCMSConfigInput(

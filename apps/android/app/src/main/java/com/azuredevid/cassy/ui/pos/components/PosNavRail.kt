@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SoupKitchen
 import androidx.compose.material.icons.rounded.TableRestaurant
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,6 +51,7 @@ fun PosNavRail(
     onNavigateToCatalog: () -> Unit = {},
     onNavigateToKds: () -> Unit = {},
     onNavigateToTables: () -> Unit = {},
+    onNavigateToTvQueue: () -> Unit = {},
     onNavigateToPairing: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,6 +83,7 @@ fun PosNavRail(
                 RailItem(Icons.Rounded.TableRestaurant, stringResource(R.string.pos_rail_tables), onClick = onNavigateToTables)
                 RailItem(Icons.Rounded.SoupKitchen, stringResource(R.string.pos_rail_kitchen), onClick = onNavigateToKds)
                 RailItem(Icons.AutoMirrored.Rounded.MenuBook, stringResource(R.string.catalog_nav_label), onClick = onNavigateToCatalog)
+                RailItem(Icons.Rounded.Tv, stringResource(R.string.pos_rail_tv_queue), onClick = onNavigateToTvQueue)
                 RailItem(Icons.Rounded.Settings, stringResource(R.string.pos_rail_settings), onClick = onNavigateToSettings)
                 RailItem(Icons.Rounded.QrCodeScanner, stringResource(R.string.pos_rail_pairing), onClick = onNavigateToPairing)
             }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +91,11 @@ class RealtimeSequenceTracker {
         lastSeq = seq
         return true
     }
+
+    /** Resets sequence watermark on logout, store switch, or backend `resync_required`. */
+    fun reset() {
+        lastSeq = -1L
+    }
 }
 
 /**
@@ -128,10 +134,14 @@ class CassyRealtimeClient(
     private val _connectionState = MutableStateFlow(RealtimeConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<RealtimeConnectionState> = _connectionState.asStateFlow()
 
-    private val _events = MutableSharedFlow<RealtimeEventEnvelope>(extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<RealtimeEventEnvelope>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     override val events: SharedFlow<RealtimeEventEnvelope> = _events.asSharedFlow()
 
     private val sequence = RealtimeSequenceTracker()
+    private var lastStoreId: String? = null
     private var connectionJob: Job? = null
 
     suspend fun requestTicket(): Result<WsTicketResponseDto> {
@@ -168,62 +178,84 @@ class CassyRealtimeClient(
     override fun start(scope: CoroutineScope) {
         if (connectionJob?.isActive == true) return
         connectionJob = scope.launch(ioDispatcher) {
-            var attempt = 0
-            while (isActive) {
-                if (sessionManager.getAccessToken().isNullOrBlank()) {
-                    _connectionState.value = RealtimeConnectionState.DISCONNECTED
-                    delay(2_000L)
-                    continue
-                }
+            try {
+                var attempt = 0
+                while (isActive) {
+                    if (sessionManager.getAccessToken().isNullOrBlank()) {
+                        _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                        delay(2_000L)
+                        continue
+                    }
 
-                _connectionState.value = if (attempt == 0) {
-                    RealtimeConnectionState.CONNECTING
-                } else {
-                    RealtimeConnectionState.RECONNECTING
-                }
+                    _connectionState.value = if (attempt == 0) {
+                        RealtimeConnectionState.CONNECTING
+                    } else {
+                        RealtimeConnectionState.RECONNECTING
+                    }
 
-                val ticketResult = requestTicket()
-                val ticket = ticketResult.getOrNull()?.ticket
-                if (ticket.isNullOrBlank()) {
-                    _connectionState.value = RealtimeConnectionState.RECONNECTING
-                    delay(backoff.delayMillis(attempt))
-                    attempt++
-                    continue
-                }
+                    val ticketResult = requestTicket()
+                    val ticket = ticketResult.getOrNull()?.ticket
+                    if (ticket.isNullOrBlank()) {
+                        _connectionState.value = RealtimeConnectionState.RECONNECTING
+                        delay(backoff.delayMillis(attempt))
+                        attempt++
+                        continue
+                    }
 
-                try {
-                    val wsUrl = buildWebSocketUrl(ticket)
-                    httpClient.webSocket(urlString = wsUrl) {
-                        _connectionState.value = RealtimeConnectionState.CONNECTED
-                        attempt = 0
-                        for (frame in incoming) {
-                            if (frame is Frame.Text) {
-                                val text = frame.readText()
-                                val envelope = runCatching {
-                                    json.decodeFromString(RealtimeEventEnvelope.serializer(), text)
-                                }.getOrNull()
-                                if (envelope != null && sequence.accept(envelope.seq)) {
-                                    _events.emit(envelope)
+                    try {
+                        val wsUrl = buildWebSocketUrl(ticket)
+                        httpClient.webSocket(urlString = wsUrl) {
+                            _connectionState.value = RealtimeConnectionState.CONNECTED
+                            attempt = 0
+                            for (frame in incoming) {
+                                if (frame is Frame.Text) {
+                                    val text = frame.readText()
+                                    val envelope = runCatching {
+                                        json.decodeFromString(RealtimeEventEnvelope.serializer(), text)
+                                    }.getOrNull()
+                                    if (envelope != null) {
+                                        if (envelope.storeId.isNotBlank() && lastStoreId != null && lastStoreId != envelope.storeId) {
+                                            sequence.reset()
+                                        }
+                                        if (envelope.storeId.isNotBlank()) {
+                                            lastStoreId = envelope.storeId
+                                        }
+                                        if (envelope.type.equals(RealtimeEventEnvelope.TYPE_RESYNC_REQUIRED, ignoreCase = true)) {
+                                            sequence.reset()
+                                        }
+                                        if (sequence.accept(envelope.seq)) {
+                                            _events.emit(envelope)
+                                        }
+                                    }
                                 }
                             }
                         }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Throwable) {
+                        // Dropped or refused: fall through to the jittered reconnect below.
                     }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Throwable) {
-                    // Dropped or refused: fall through to the jittered reconnect below.
-                }
 
-                _connectionState.value = RealtimeConnectionState.RECONNECTING
-                delay(backoff.delayMillis(attempt))
-                attempt++
+                    _connectionState.value = RealtimeConnectionState.RECONNECTING
+                    delay(backoff.delayMillis(attempt))
+                    attempt++
+                }
+            } finally {
+                _connectionState.value = RealtimeConnectionState.DISCONNECTED
             }
         }
+    }
+
+    fun resetSequence() {
+        sequence.reset()
+        lastStoreId = null
     }
 
     fun stop() {
         connectionJob?.cancel()
         connectionJob = null
+        sequence.reset()
+        lastStoreId = null
         _connectionState.value = RealtimeConnectionState.DISCONNECTED
     }
 

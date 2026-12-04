@@ -23,8 +23,10 @@ data class StorePaymentCredentialDto(
     val fallbackStaticQrisEnabled: Boolean = true,
     @SerialName("validation_status")
     val validationStatus: String = "",
-    @SerialName("last_verified_at")
-    val lastVerifiedAt: String? = null,
+    @SerialName("connection_verified_at")
+    val connectionVerifiedAt: String? = null,
+    @SerialName("webhook_verified_at")
+    val webhookVerifiedAt: String? = null,
     @SerialName("created_at")
     val createdAt: String? = null,
     @SerialName("updated_at")
@@ -46,7 +48,9 @@ data class PaymentCredentialInputDto(
     @SerialName("fallback_static_qris_enabled")
     val fallbackStaticQrisEnabled: Boolean? = true,
     @SerialName("verify_live")
-    val verifyLive: Boolean = false
+    val verifyLive: Boolean = false,
+    @SerialName("signature_secret_key")
+    val signatureSecretKey: String? = null
 )
 
 @Serializable

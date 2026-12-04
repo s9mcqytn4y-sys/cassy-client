@@ -37,6 +37,8 @@ data class ServerConfigUiState(
     val urlError: String? = null,
     val isUrlInvalid: Boolean = false,
     val isCleartextBlockedInProd: Boolean = false,
+    val isPendingOfflineBlocked: Boolean = false,
+    val pendingOfflineCount: Int = 0,
     val isSaved: Boolean = false,
     val isTesting: Boolean = false,
     val probeStatusOk: Boolean? = null,
@@ -50,7 +52,13 @@ data class ServerConfigUiState(
     val showMdnsDialog: Boolean = false,
     val discoveredServers: List<DiscoveredLocalServer> = emptyList(),
     val mdnsDiscoveryCompleted: Boolean = false,
-    val enforceHttpsOnly: Boolean = false
+    val enforceHttpsOnly: Boolean = false,
+    val isAdvancedUnlocked: Boolean = true,
+    val canUnlockWithPin: Boolean = true,
+    val showAdminPinDialog: Boolean = false,
+    val adminPinInput: String = "",
+    val adminPinError: String? = null,
+    val hasEdgeCaPin: Boolean = false
 )
 
 sealed interface ServerConfigUiEffect {
@@ -63,7 +71,11 @@ class ServerConfigViewModel(
     private val healthMonitor: ServerHealthMonitor? = null,
     private val localDiscovery: LocalServerDiscoveryRepository? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val enforceHttpsOnly: Boolean = BuildConfig.FLAVOR.equals("prod", ignoreCase = true)
+    private val enforceHttpsOnly: Boolean = BuildConfig.FLAVOR.equals("prod", ignoreCase = true),
+    private val pendingOfflineOrdersCount: suspend () -> Int = { 0 },
+    private val onEnvironmentChanged: suspend () -> Unit = {},
+    private val canUnlockWithPin: () -> Boolean = { true },
+    private val verifyAdminPin: (String) -> Boolean = { false }
 ) : ViewModel() {
 
     private val initialUrl = savedStateHandle.get<String>(KEY_URL_INPUT)
@@ -74,7 +86,10 @@ class ServerConfigViewModel(
         ServerConfigUiState(
             urlInput = initialUrl,
             showCleartextWarning = isUnlistedCleartextUrl(initialUrl),
-            enforceHttpsOnly = enforceHttpsOnly
+            enforceHttpsOnly = enforceHttpsOnly,
+            isAdvancedUnlocked = !enforceHttpsOnly,
+            canUnlockWithPin = canUnlockWithPin(),
+            hasEdgeCaPin = !serverSettings.getEdgeCaCertPem().isNullOrBlank()
         )
     )
     val uiState: StateFlow<ServerConfigUiState> = _uiState.asStateFlow()
@@ -83,6 +98,76 @@ class ServerConfigViewModel(
     val effects: SharedFlow<ServerConfigUiEffect> = _effects.asSharedFlow()
 
     private var discoveryJob: Job? = null
+
+    init {
+        refreshPendingOfflineCount()
+    }
+
+    fun refreshPendingOfflineCount() {
+        viewModelScope.launch {
+            val count = runCatching { pendingOfflineOrdersCount() }.getOrDefault(0).coerceAtLeast(0)
+            _uiState.update { it.copy(pendingOfflineCount = count) }
+        }
+    }
+
+    fun requestUnlockAdvanced() {
+        if (_uiState.value.isAdvancedUnlocked) return
+        val canPin = canUnlockWithPin()
+        _uiState.update {
+            it.copy(
+                canUnlockWithPin = canPin,
+                showAdminPinDialog = true,
+                adminPinInput = "",
+                adminPinError = if (canPin) null else ERR_ADMIN_ROLE_REQUIRED
+            )
+        }
+    }
+
+    fun onAdminPinChanged(value: String) {
+        val digits = value.filter { it.isDigit() }.take(6)
+        _uiState.update { it.copy(adminPinInput = digits, adminPinError = null) }
+    }
+
+    fun submitAdminPin(): Boolean {
+        if (!canUnlockWithPin()) {
+            _uiState.update { it.copy(canUnlockWithPin = false, adminPinError = ERR_ADMIN_ROLE_REQUIRED) }
+            return false
+        }
+        val pin = _uiState.value.adminPinInput
+        if (pin.length != 6 || !pin.all { it.isDigit() } || !verifyAdminPin(pin)) {
+            _uiState.update { it.copy(adminPinError = ERR_ADMIN_PIN_INVALID) }
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                isAdvancedUnlocked = true,
+                showAdminPinDialog = false,
+                adminPinInput = "",
+                adminPinError = null
+            )
+        }
+        return true
+    }
+
+    fun dismissAdminPinDialog() {
+        _uiState.update {
+            it.copy(
+                showAdminPinDialog = false,
+                adminPinInput = "",
+                adminPinError = null
+            )
+        }
+    }
+
+    fun lockAdvancedMode() {
+        if (!enforceHttpsOnly) return
+        _uiState.update { it.copy(isAdvancedUnlocked = false, showAdminPinDialog = false, adminPinInput = "") }
+    }
+
+    fun resetToCloudDefault(cloudDefaultUrl: String = BuildConfig.BASE_API_URL): Boolean {
+        updateUrlState(cloudDefaultUrl)
+        return save()
+    }
 
     fun onUrlChanged(value: String) {
         updateUrlState(value)
@@ -177,6 +262,7 @@ class ServerConfigViewModel(
                 urlError = null,
                 isUrlInvalid = false,
                 isCleartextBlockedInProd = false,
+                isPendingOfflineBlocked = false,
                 isSaved = false,
                 probeStatusOk = null,
                 probeHttpCode = null,
@@ -280,6 +366,7 @@ class ServerConfigViewModel(
                 it.copy(
                     isUrlInvalid = true,
                     isCleartextBlockedInProd = false,
+                    isPendingOfflineBlocked = false,
                     urlError = ERR_INVALID_URL
                 )
             }
@@ -290,14 +377,36 @@ class ServerConfigViewModel(
                 it.copy(
                     isUrlInvalid = true,
                     isCleartextBlockedInProd = true,
+                    isPendingOfflineBlocked = false,
                     urlError = ERR_CLEARTEXT_PROD
                 )
             }
             return false
         }
+        val previousUrl = serverSettings.getBaseUrl().trim().trimEnd('/')
+        val candidateUrl = raw.trimEnd('/').removeSuffix("/api/v1").trimEnd('/')
+        val isChangingEndpoint = !previousUrl.equals(candidateUrl, ignoreCase = true)
+
+        if (isChangingEndpoint && _uiState.value.pendingOfflineCount > 0) {
+            _uiState.update {
+                it.copy(
+                    isUrlInvalid = true,
+                    isCleartextBlockedInProd = false,
+                    isPendingOfflineBlocked = true,
+                    urlError = ERR_PENDING_OFFLINE_ORDERS
+                )
+            }
+            return false
+        }
+
         serverSettings.setBaseUrl(raw)
         val normalized = serverSettings.getBaseUrl()
         savedStateHandle[KEY_URL_INPUT] = normalized
+        if (isChangingEndpoint) {
+            viewModelScope.launch {
+                runCatching { onEnvironmentChanged() }
+            }
+        }
         healthMonitor?.requestProbe()
         _uiState.update {
             it.copy(
@@ -305,6 +414,7 @@ class ServerConfigViewModel(
                 urlError = null,
                 isUrlInvalid = false,
                 isCleartextBlockedInProd = false,
+                isPendingOfflineBlocked = false,
                 isSaved = true,
                 lastVerifiedEndpoint = it.lastVerifiedEndpoint ?: normalized,
                 showCleartextWarning = isUnlistedCleartextUrl(normalized)
@@ -361,6 +471,9 @@ class ServerConfigViewModel(
         private const val KEY_URL_INPUT = "server_config_url_input"
         const val ERR_INVALID_URL = "URL_INVALID"
         const val ERR_CLEARTEXT_PROD = "URL_CLEARTEXT_PROD"
+        const val ERR_PENDING_OFFLINE_ORDERS = "ERR_PENDING_OFFLINE_ORDERS"
+        const val ERR_ADMIN_PIN_INVALID = "ERR_ADMIN_PIN_INVALID"
+        const val ERR_ADMIN_ROLE_REQUIRED = "ERR_ADMIN_ROLE_REQUIRED"
         private const val PROBE_TIMEOUT_MS = 4_500L
         private const val MDNS_DEBOUNCE_MS = 300L
         private val ALLOWED_CLEARTEXT_HOSTS = setOf(

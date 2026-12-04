@@ -345,6 +345,15 @@ fun CassyEmptyState(
  * Respects device touch/sound preferences and never crashes on headless CI emulators.
  */
 object CassyFeedbackCue {
+    private val toneLock = Any()
+    private var sharedErrorTone: ToneGenerator? = null
+
+    private fun getOrCreateToneGenerator(): ToneGenerator? = synchronized(toneLock) {
+        sharedErrorTone ?: runCatching {
+            ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+        }.getOrNull()?.also { sharedErrorTone = it }
+    }
+
     fun tap(view: View) {
         runCatching {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -362,9 +371,7 @@ object CassyFeedbackCue {
     fun warningOrError(view: View) {
         runCatching {
             view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
-            tone.startTone(ToneGenerator.TONE_PROP_NACK, 120)
-            view.postDelayed({ runCatching { tone.release() } }, 180L)
+            getOrCreateToneGenerator()?.startTone(ToneGenerator.TONE_PROP_NACK, 120)
         }
     }
 }

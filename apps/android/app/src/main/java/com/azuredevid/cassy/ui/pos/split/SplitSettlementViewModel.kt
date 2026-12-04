@@ -53,6 +53,8 @@ data class SplitSettlementUiState(
     val cashShareId: String? = null,
     val activeQris: PosPaymentAttempt? = null,
     val qrisShareId: String? = null,
+    val qrisLastCheckedAt: Long? = null,
+    val qrisStatusUnavailable: Boolean = false,
     val lastChangeGiven: Long? = null,
     val message: SplitMessage? = null
 )
@@ -79,7 +81,8 @@ sealed interface SplitSettlementEffect {
  */
 class SplitSettlementViewModel(
     private val splitBills: SplitBillRepository,
-    private val posOrders: PosOrderRepository
+    private val posOrders: PosOrderRepository,
+    private val realtime: com.azuredevid.cassy.domain.repository.RealtimeEventSource? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SplitSettlementUiState())
@@ -90,6 +93,23 @@ class SplitSettlementViewModel(
 
     /** Pending idempotency key per share, kept across retries until the server answers. */
     private val shareKeys = mutableMapOf<String, String>()
+    private var qrisPollJob: kotlinx.coroutines.Job? = null
+
+    init {
+        realtime?.let { source ->
+            viewModelScope.launch {
+                source.events.collect { event ->
+                    val billId = _uiState.value.bill?.order?.id ?: return@collect
+                    if (_uiState.value.activeQris != null &&
+                        event.payloadJson.contains(billId, ignoreCase = true) &&
+                        (event.type.contains("paid", ignoreCase = true) || event.type.contains("settled", ignoreCase = true))
+                    ) {
+                        reload(billId, initial = false)
+                    }
+                }
+            }
+        }
+    }
 
     /** Opens the dialog for [orderId]: plan choice when undivided, settlement when already divided. */
     fun open(orderId: String) {
@@ -108,6 +128,8 @@ class SplitSettlementViewModel(
     }
 
     fun close() {
+        qrisPollJob?.cancel()
+        qrisPollJob = null
         _uiState.value = SplitSettlementUiState()
     }
 
@@ -170,7 +192,21 @@ class SplitSettlementViewModel(
     }
 
     fun dismissQris() {
+        qrisPollJob?.cancel()
+        qrisPollJob = null
         _uiState.update { it.copy(activeQris = null, qrisShareId = null) }
+    }
+
+    private fun startQrisPoll(orderId: String) {
+        qrisPollJob?.cancel()
+        qrisPollJob = viewModelScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true &&
+                _uiState.value.activeQris != null
+            ) {
+                kotlinx.coroutines.delay(3_000L)
+                reload(orderId, initial = false)
+            }
+        }
     }
 
     private fun pay(shareId: String, input: (key: String, orderId: String) -> InitiatePosPaymentInput) {
@@ -192,9 +228,12 @@ class SplitSettlementViewModel(
                             payingShareId = null,
                             lastChangeGiven = result.payment.changeGivenAmount ?: it.lastChangeGiven,
                             activeQris = if (isQris) result.payment else null,
-                            qrisShareId = if (isQris) shareId else null
+                            qrisShareId = if (isQris) shareId else null,
+                            qrisLastCheckedAt = null,
+                            qrisStatusUnavailable = false
                         )
                     }
+                    if (isQris) startQrisPoll(bill.order.id)
                     reload(bill.order.id, initial = false)
                 },
                 onFailure = { err ->
@@ -218,14 +257,21 @@ class SplitSettlementViewModel(
                         bill = bill,
                         stage = if (initial && undivided) SplitStage.CHOOSE_PLAN else SplitStage.SETTLE,
                         activeQris = if (qrisSettled) null else it.activeQris,
-                        qrisShareId = if (qrisSettled) null else it.qrisShareId
+                        qrisShareId = if (qrisSettled) null else it.qrisShareId,
+                        qrisLastCheckedAt = if (it.activeQris != null) System.currentTimeMillis() else it.qrisLastCheckedAt,
+                        qrisStatusUnavailable = false
                     )
                 }
                 if (bill.isFullyPaid) _effects.tryEmit(SplitSettlementEffect.BillSettled(bill.order))
             },
             onFailure = { err ->
                 _uiState.update {
-                    it.copy(isBusy = false, stage = if (it.stage == SplitStage.LOADING) SplitStage.SETTLE else it.stage, message = err.toMessage(R.string.split_error_load))
+                    it.copy(
+                        isBusy = false,
+                        stage = if (it.stage == SplitStage.LOADING) SplitStage.SETTLE else it.stage,
+                        message = err.toMessage(R.string.split_error_load),
+                        qrisStatusUnavailable = it.activeQris != null
+                    )
                 }
             }
         )

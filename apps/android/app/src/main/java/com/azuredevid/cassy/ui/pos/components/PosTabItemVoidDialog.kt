@@ -102,24 +102,14 @@ fun PosTabItemVoidDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            StepButton(
-                icon = Icons.Rounded.Remove,
-                description = stringResource(R.string.a11y_decrease_qty, state.itemName),
-                enabled = editable && state.quantity > 1,
-                onClick = { onQuantityChange(state.quantity - 1) }
-            )
-            Text(
-                text = "${state.quantity}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 28.dp)
-            )
-            StepButton(
-                icon = Icons.Rounded.Add,
-                description = stringResource(R.string.a11y_increase_qty, state.itemName),
-                enabled = editable && state.quantity < state.maxQuantity,
-                onClick = { onQuantityChange(state.quantity + 1) }
+            com.azuredevid.cassy.ui.designsystem.CassyQuantityStepper(
+                valueText = "${state.quantity}",
+                onDecrement = { onQuantityChange(state.quantity - 1) },
+                onIncrement = { onQuantityChange(state.quantity + 1) },
+                decrementDescription = stringResource(R.string.a11y_decrease_qty, state.itemName),
+                incrementDescription = stringResource(R.string.a11y_increase_qty, state.itemName),
+                decrementEnabled = editable && state.quantity > 1,
+                incrementEnabled = editable && state.quantity < state.maxQuantity
             )
         }
         CassyTextField(
@@ -129,13 +119,11 @@ fun PosTabItemVoidDialog(
             placeholder = stringResource(R.string.tab_void_reason_hint),
             enabled = editable
         )
-        CassyTextField(
+        com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
             value = state.pin,
             onValueChange = onPinChange,
             label = stringResource(R.string.tab_void_pin),
             enabled = editable,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = pinKeyboard,
             modifier = Modifier.cassyShakeOnError(state.error)
         )
         if (state.step == TabVoidStep.OWNER) {
@@ -144,13 +132,11 @@ fun PosTabItemVoidDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = statusWarnFg()
             )
-            CassyTextField(
+            com.azuredevid.cassy.ui.designsystem.CassyPinTextField(
                 value = state.ownerPin,
                 onValueChange = onOwnerPinChange,
                 label = stringResource(R.string.tab_void_owner_pin),
-                enabled = editable,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = pinKeyboard
+                enabled = editable
             )
             CassyTonalButton(
                 text = stringResource(R.string.tab_void_btn_ask_owner),
@@ -163,26 +149,5 @@ fun PosTabItemVoidDialog(
             Spacer(Modifier.size(CassyDimens.SpaceXs))
             Text(text = it.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-    }
-}
-
-@Composable
-private fun StepButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(CassyDimens.RadiusButton),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        contentPadding = PaddingValues(0.dp),
-        modifier = Modifier
-            .size(CassyDimens.TouchTargetMin)
-            .semantics { contentDescription = description }
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
     }
 }

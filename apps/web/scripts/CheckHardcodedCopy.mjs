@@ -32,7 +32,7 @@ for (const file of files(ROOT)) {
     if (/^(\*|\/\*|import |export type|type )/.test(bare)) return;
     const texts = [...code.matchAll(JSX_TEXT)].map((m) => m[1].trim()).filter((t) => !CODE_IN_TEXT.test(t));
     texts.push(...[...code.matchAll(ATTR)].map((m) => m[2]));
-    if (BARE_TEXT.test(bare) && !KEYWORD.test(bare) && !OBJECT_LINE.test(bare)) texts.push(bare);
+    if (BARE_TEXT.test(bare) && !CODE_IN_TEXT.test(bare) && !KEYWORD.test(bare) && !OBJECT_LINE.test(bare)) texts.push(bare);
     for (const text of texts) {
       if (text.split(/\s+/).every((w) => ALLOW.has(w.replace(/[^\w]/g, "")))) continue;
       findings.push(`${relative(ROOT, file)}:${i + 1}: ${text}`);

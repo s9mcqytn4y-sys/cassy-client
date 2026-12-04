@@ -134,14 +134,14 @@ test.describe("Cassy UX, VA Bank Transfer, Branded QR & A11y", () => {
     await expect(page.getByRole("heading", { name: "Transfer Bank (VA)" })).toBeVisible();
   });
 
-  test("Maintenance, error & empty SVG illustrations + email validation", async ({ page }) => {
+  test("Ilustrasi pemeliharaan dan QR tidak dikenal serta validasi email struk", async ({ page }) => {
     await page.route("**/api/v1/public/qr/MAINT", (r) => r.fulfill(json({ code: "MAINTENANCE" }, 503)));
     await page.goto("/order/MAINT");
-    await expect(page.locator('img[src="/brand/illustrations/state-maintenance.svg"]')).toBeVisible();
+    await expect(page.locator('img[src="/brand/states/state-503.svg"]')).toBeVisible();
 
     await page.route("**/api/v1/public/qr/MISSING", (r) => r.fulfill(json({ code: "NOT_FOUND" }, 404)));
     await page.goto("/order/MISSING");
-    await expect(page.locator('img[src="/brand/illustrations/state-404.svg"]')).toBeVisible();
+    await expect(page.locator('img[src="/brand/states/state-404.svg"]')).toBeVisible();
 
     // Paid screen validates receipt email before network request.
     await mockStore(page, { payment_methods: ["qris"] });
@@ -149,6 +149,7 @@ test.describe("Cassy UX, VA Bank Transfer, Branded QR & A11y", () => {
     await page.goto("/order/T1");
     await page.getByRole("button", { name: "Tambah Croissant" }).click();
     await page.getByRole("button", { name: /Lihat keranjang/ }).click();
+    await page.getByLabel("Nama pemesan").fill("Rani");
     await page.getByRole("button", { name: "Bayar Rp 28.750" }).click();
     await expect(page.getByRole("heading", { name: "Pembayaran diterima" })).toBeVisible();
 

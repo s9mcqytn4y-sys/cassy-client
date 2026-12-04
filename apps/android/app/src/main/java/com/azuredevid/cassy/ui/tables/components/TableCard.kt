@@ -99,6 +99,7 @@ fun TableCard(
 @Composable
 fun TableStatusBadge(table: TableEntry, modifier: Modifier = Modifier) {
     val (textRes, tone) = when {
+        table.isArchived -> R.string.tables_status_archived to CassyToastTone.WARNING
         !table.isActive -> R.string.tables_status_inactive to CassyToastTone.WARNING
         table.mergedIntoTableId != null -> R.string.tables_status_merged to CassyToastTone.INFO
         table.status == TableStatus.AVAILABLE -> R.string.tables_status_available to CassyToastTone.SUCCESS

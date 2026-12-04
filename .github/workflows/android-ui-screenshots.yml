@@ -1,9 +1,8 @@
 name: Android UI Screenshots & Instrumentation
 
 on:
+  # Visual evidence is collected when needed. Functional checks run in their own workflows.
   workflow_dispatch:
-  schedule:
-    - cron: "0 18 * * *" # 01:00 WIB; advisory, not a required check (S2-Q6)
 
 permissions:
   contents: read

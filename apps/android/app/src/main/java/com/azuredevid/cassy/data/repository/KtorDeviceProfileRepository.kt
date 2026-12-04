@@ -9,6 +9,7 @@ import com.azuredevid.cassy.domain.repository.DeviceProfileRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -85,8 +86,15 @@ class KtorDeviceProfileRepository(
     // The same response carries the catalog snapshot an offline sale is priced from (S4-Q1).
     override suspend fun profile(): Result<DeviceProfile> = withContext(ioDispatcher) {
         val credential = deviceCredential() ?: return@withContext Result.failure(IllegalStateException("Perangkat belum terdaftar."))
+        val baseUrl = serverSettings.getBaseUrl().trimEnd('/')
         try {
-            val response = httpClient.get("${serverSettings.getBaseUrl().trimEnd('/')}/api/v1/device/catalog") { deviceAuth(credential) }
+            val resource = if (offlinePricing == null) "profile" else "catalog"
+            val profileResp = httpClient.get("$baseUrl/api/v1/device/$resource") { deviceAuth(credential) }
+            val response = if (profileResp.status == HttpStatusCode.NotFound && offlinePricing == null) {
+                httpClient.get("$baseUrl/api/v1/device/catalog") { deviceAuth(credential) }
+            } else {
+                profileResp
+            }
             if (!response.status.isSuccess()) {
                 return@withContext Result.failure(HttpErrorMapper.toDomainException(response, "Gagal membaca peran perangkat."))
             }

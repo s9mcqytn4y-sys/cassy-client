@@ -14,7 +14,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.azuredevid.cassy.core.hardware.BluetoothPrinterClient
 import com.azuredevid.cassy.core.hardware.PrinterPort9100Manager
+import com.azuredevid.cassy.core.hardware.UnifiedEscPosPrinter
 import com.azuredevid.cassy.core.security.SessionManager
 import com.azuredevid.cassy.domain.repository.PrinterSettingsRepository
 import com.azuredevid.cassy.ui.components.CassyStartupSplash
@@ -27,6 +29,7 @@ import org.koin.android.ext.android.inject
 class MainActivity : FragmentActivity() {
 
     private val printerManager: PrinterPort9100Manager by inject()
+    private val bluetoothPrinter: BluetoothPrinterClient by inject()
     private val printerSettings: PrinterSettingsRepository by inject()
     private val sessionManager: SessionManager by inject()
     private var startRoute by mutableStateOf<CassyRoute?>(null)
@@ -61,7 +64,8 @@ class MainActivity : FragmentActivity() {
                             onOpenCashDrawer = {
                                 lifecycleScope.launch {
                                     val config = printerSettings.getConfig()
-                                    if (!config.hasCashierPrinter) {
+                                    val endpoint = config.cashierEndpoint()
+                                    if (endpoint == null) {
                                         Toast.makeText(
                                             this@MainActivity,
                                             getString(R.string.printer_error_not_configured),
@@ -69,22 +73,30 @@ class MainActivity : FragmentActivity() {
                                         ).show()
                                         return@launch
                                     }
-                                    printerManager.openCashDrawer(
-                                        config.cashierPrinterIp,
-                                        config.cashierPrinterPort
-                                    ).onSuccess {
+                                    if (!config.cashDrawerEnabled) {
                                         Toast.makeText(
                                             this@MainActivity,
-                                            getString(R.string.drawer_open_success),
+                                            getString(R.string.printer_cash_drawer_disabled),
                                             Toast.LENGTH_SHORT
                                         ).show()
-                                    }.onFailure {
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            getString(R.string.printer_lan_unreachable),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        return@launch
                                     }
+                                    UnifiedEscPosPrinter(printerManager, bluetoothPrinter)
+                                        .openCashDrawer(endpoint)
+                                        .onSuccess {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                getString(R.string.drawer_open_success),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                getString(R.string.printer_lan_unreachable),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                 }
                             },
                             onShowPairingToast = { storeName ->

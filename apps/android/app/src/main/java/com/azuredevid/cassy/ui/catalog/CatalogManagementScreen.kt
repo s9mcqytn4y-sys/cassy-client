@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,14 +16,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,9 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.azuredevid.cassy.R
 import com.azuredevid.cassy.data.model.CatalogCategory
 import com.azuredevid.cassy.data.model.CatalogProduct
+import com.azuredevid.cassy.ui.catalog.components.CatalogConfirmAction
+import com.azuredevid.cassy.ui.catalog.components.CatalogConfirmActionDialog
 import com.azuredevid.cassy.ui.catalog.components.CatalogProductManagementRow
 import com.azuredevid.cassy.ui.catalog.components.CategoryFormDialog
 import com.azuredevid.cassy.ui.catalog.components.CategorySidebarPanel
@@ -80,13 +88,17 @@ fun CatalogManagementScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val rupiahFormat = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")) }
+    val productCountByCategory = remember(state.products) {
+        state.products.groupingBy { it.categoryId }.eachCount()
+    }
 
     var showCategoryDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<CatalogCategory?>(null) }
     var showProductDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<CatalogProduct?>(null) }
-    var variantsTargetProductId by remember { mutableStateOf<String?>(null) }
-    var pendingPhotoProductId by remember { mutableStateOf<String?>(null) }
+    var variantsTargetProductId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPhotoProductId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmAction by remember { mutableStateOf<CatalogConfirmAction?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -170,7 +182,7 @@ fun CatalogManagementScreen(
             )
         }
     ) { innerPadding ->
-        androidx.compose.foundation.layout.BoxWithConstraints(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -182,40 +194,36 @@ fun CatalogManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(CassyDimens.SpaceMd)
                 ) {
                     if (!isSplitPane) {
-                        androidx.compose.foundation.lazy.LazyRow(
+                        LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(CassyDimens.SpaceSm),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             item(key = "all") {
-                                androidx.compose.material3.FilterChip(
+                                FilterChip(
                                     selected = state.selectedCategoryId == "all",
                                     onClick = { viewModel.selectCategory("all") },
-                                    label = { Text(stringResource(R.string.category_all)) },
+                                    label = { Text("${stringResource(R.string.category_all)} (${state.products.size})") },
                                     modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
                                 )
                             }
                             items(state.categories, key = { it.id }) { cat ->
-                                androidx.compose.material3.FilterChip(
+                                val count = productCountByCategory[cat.id] ?: 0
+                                FilterChip(
                                     selected = state.selectedCategoryId == cat.id,
                                     onClick = { viewModel.selectCategory(cat.id) },
-                                    label = { Text(cat.name) },
+                                    label = { Text("${cat.name} ($count)") },
                                     modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
                                 )
                             }
                             if (state.canManageCatalog) {
                                 item(key = "add_category") {
-                                    androidx.compose.material3.AssistChip(
+                                    AssistChip(
                                         onClick = {
                                             editingCategory = null
                                             showCategoryDialog = true
                                         },
                                         label = { Text(stringResource(R.string.catalog_add_category)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Add,
-                                                contentDescription = null
-                                            )
-                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                                         modifier = Modifier.defaultMinSize(minHeight = CassyDimens.TouchTargetMin)
                                     )
                                 }
@@ -234,7 +242,23 @@ fun CatalogManagementScreen(
                         value = state.searchQuery,
                         onValueChange = viewModel::updateSearchQuery,
                         label = stringResource(R.string.catalog_search_hint),
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { viewModel.updateSearchQuery("") },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = CassyDimens.TouchTargetMin,
+                                        minHeight = CassyDimens.TouchTargetMin
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.a11y_clear_search)
+                                    )
+                                }
+                            }
+                        } else null
                     )
 
                     if (state.isSubmitting || state.isUploadingImage) {
@@ -261,10 +285,19 @@ fun CatalogManagementScreen(
                             }
                         }
                         state.displayedProducts.isEmpty() -> {
+                            val isSearching = state.searchQuery.isNotBlank()
                             CassyEmptyState(
                                 icon = Icons.Rounded.Inventory2,
-                                title = stringResource(R.string.catalog_empty),
-                                subtitle = stringResource(R.string.catalog_readonly_hint),
+                                title = if (isSearching) {
+                                    stringResource(R.string.catalog_empty_search, state.searchQuery)
+                                } else {
+                                    stringResource(R.string.catalog_empty)
+                                },
+                                subtitle = when {
+                                    isSearching -> stringResource(R.string.catalog_empty_search_subtitle)
+                                    state.canManageCatalog -> stringResource(R.string.catalog_empty_manage_subtitle)
+                                    else -> stringResource(R.string.catalog_readonly_hint)
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -291,7 +324,7 @@ fun CatalogManagementScreen(
                                             )
                                         },
                                         onManageVariants = { variantsTargetProductId = product.id },
-                                        onArchive = { viewModel.archiveProduct(product.id) }
+                                        onArchive = { confirmAction = CatalogConfirmAction.ArchiveProduct(product) }
                                     )
                                 }
                             }
@@ -304,6 +337,8 @@ fun CatalogManagementScreen(
                 Row(modifier = Modifier.fillMaxSize()) {
                     CategorySidebarPanel(
                         categories = state.categories,
+                        productCountByCategory = productCountByCategory,
+                        totalProductCount = state.products.size,
                         selectedCategoryId = state.selectedCategoryId,
                         canManageCatalog = state.canManageCatalog,
                         onSelectCategory = viewModel::selectCategory,
@@ -315,7 +350,9 @@ fun CatalogManagementScreen(
                             editingCategory = cat
                             showCategoryDialog = true
                         },
-                        onDeleteCategory = viewModel::deleteCategory
+                        onDeleteCategory = { cat ->
+                            confirmAction = CatalogConfirmAction.DeleteCategory(cat)
+                        }
                     )
 
                     VerticalDivider(color = MaterialTheme.colorScheme.outline)
@@ -371,7 +408,25 @@ fun CatalogManagementScreen(
             onSaveVariant = { editingVarId, input ->
                 viewModel.saveVariant(variantProduct.id, editingVarId, input)
             },
-            onArchiveVariant = { variantId -> viewModel.archiveVariant(variantId) }
+            onArchiveVariant = { variant ->
+                confirmAction = CatalogConfirmAction.ArchiveVariant(variant)
+            }
+        )
+    }
+
+    confirmAction?.let { pending ->
+        CatalogConfirmActionDialog(
+            action = pending,
+            isSubmitting = state.isSubmitting,
+            onDismiss = { confirmAction = null },
+            onConfirm = { confirmed ->
+                confirmAction = null
+                when (confirmed) {
+                    is CatalogConfirmAction.DeleteCategory -> viewModel.deleteCategory(confirmed.category.id)
+                    is CatalogConfirmAction.ArchiveProduct -> viewModel.archiveProduct(confirmed.product.id)
+                    is CatalogConfirmAction.ArchiveVariant -> viewModel.archiveVariant(confirmed.variant.id)
+                }
+            }
         )
     }
 }

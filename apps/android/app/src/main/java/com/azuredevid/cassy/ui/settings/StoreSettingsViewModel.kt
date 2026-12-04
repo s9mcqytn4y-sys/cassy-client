@@ -30,18 +30,22 @@ data class StoreSettingsUiState(
     val isLoading: Boolean = false,
     val selectedTabIndex: Int = 0,
     val hasManageAccess: Boolean = false,
+    val hasOpsAccess: Boolean = false,
     val staffRoleLabel: String = "",
 
     // Midtrans BYOK Form
     val merchantId: String = "",
     val clientKey: String = "",
     val serverKey: String = "",
+    val signatureSecretKey: String = "",
     val serverKeyMasked: String = "",
     val isServerKeyVisible: Boolean = false,
     val isMidtransEnabled: Boolean = true,
     val fallbackStaticQris: Boolean = true,
     val validationStatus: String = "",
-    val lastVerifiedAt: String? = null,
+    val connectionVerifiedAt: String? = null,
+    val webhookVerifiedAt: String? = null,
+    val isRefreshingMidtransEvidence: Boolean = false,
     val isVerifyingMidtrans: Boolean = false,
     val verificationStatus: String? = null,
     val verificationMessage: UiText? = null,
@@ -99,6 +103,19 @@ data class StoreSettingsUiState(
             return if (isSandbox) key.startsWith("SB-Mid-server-") else key.startsWith("Mid-server-")
         }
 
+    val hasStoredServerKey: Boolean
+        get() = serverKeyMasked.isNotBlank()
+
+    /**
+     * Allows partial BYOK updates (toggle Midtrans active state, Static QRIS fallback, or Client Key)
+     * without re-typing the raw Server Key when an encrypted key is already stored on the server.
+     */
+    val canSubmitMidtransForm: Boolean
+        get() = isMerchantIdValid &&
+            isClientKeyValid &&
+            (isServerKeyValid || (serverKey.isBlank() && hasStoredServerKey)) &&
+            signatureSecretKey.trim().length <= 512
+
     val isHeroBannerUrlValid: Boolean
         get() {
             val clean = heroBannerUrl.trim()
@@ -134,11 +151,13 @@ sealed interface StoreSettingsUiEvent {
     data class UpdateMerchantId(val value: String) : StoreSettingsUiEvent
     data class UpdateClientKey(val value: String) : StoreSettingsUiEvent
     data class UpdateServerKey(val value: String) : StoreSettingsUiEvent
+    data class UpdateSignatureSecretKey(val value: String) : StoreSettingsUiEvent
     data object ToggleServerKeyVisibility : StoreSettingsUiEvent
     data class ToggleMidtransEnabled(val enabled: Boolean) : StoreSettingsUiEvent
     data class ToggleFallbackStaticQris(val enabled: Boolean) : StoreSettingsUiEvent
     data object VerifyAndSaveMidtrans : StoreSettingsUiEvent
     data object SaveMidtransCredentials : StoreSettingsUiEvent
+    data object RefreshMidtransEvidence : StoreSettingsUiEvent
 
     // CMS Events
     data class UpdateHeroTitleId(val value: String) : StoreSettingsUiEvent
@@ -200,10 +219,15 @@ class StoreSettingsViewModel(
                 role.equals("owner", ignoreCase = true) ||
                     session.permissions.any { it == "store.settings.manage" }
                 )
+            val canOps = canManage || (session != null && (
+                role.equals("manager", ignoreCase = true) ||
+                    session.permissions.any { it == "store.ops.manage" }
+                ))
 
             _uiState.update { current ->
                 current.copy(
                     hasManageAccess = canManage,
+                    hasOpsAccess = canOps,
                     staffRoleLabel = role
                 )
             }
@@ -236,7 +260,8 @@ class StoreSettingsViewModel(
                         isMidtransEnabled = creds.isEnabled,
                         fallbackStaticQris = creds.fallbackStaticQrisEnabled,
                         validationStatus = creds.validationStatus,
-                        lastVerifiedAt = creds.lastVerifiedAt
+                        connectionVerifiedAt = creds.connectionVerifiedAt,
+                        webhookVerifiedAt = creds.webhookVerifiedAt
                     )
                 }
             }
@@ -294,6 +319,7 @@ class StoreSettingsViewModel(
             is StoreSettingsUiEvent.UpdateMerchantId -> _uiState.update { it.copy(merchantId = event.value) }
             is StoreSettingsUiEvent.UpdateClientKey -> _uiState.update { it.copy(clientKey = event.value) }
             is StoreSettingsUiEvent.UpdateServerKey -> _uiState.update { it.copy(serverKey = event.value) }
+            is StoreSettingsUiEvent.UpdateSignatureSecretKey -> _uiState.update { it.copy(signatureSecretKey = event.value) }
             StoreSettingsUiEvent.ToggleServerKeyVisibility -> {
                 _uiState.update { it.copy(isServerKeyVisible = !it.isServerKeyVisible) }
             }
@@ -301,6 +327,7 @@ class StoreSettingsViewModel(
             is StoreSettingsUiEvent.ToggleFallbackStaticQris -> _uiState.update { it.copy(fallbackStaticQris = event.enabled) }
             StoreSettingsUiEvent.VerifyAndSaveMidtrans -> persistMidtransCredentials(verifyLive = true)
             StoreSettingsUiEvent.SaveMidtransCredentials -> persistMidtransCredentials(verifyLive = false)
+            StoreSettingsUiEvent.RefreshMidtransEvidence -> refreshMidtransEvidence()
 
             is StoreSettingsUiEvent.UpdateHeroTitleId -> _uiState.update { it.copy(heroTitleId = event.value) }
             is StoreSettingsUiEvent.UpdateHeroTitleEn -> _uiState.update { it.copy(heroTitleEn = event.value) }
@@ -346,6 +373,26 @@ class StoreSettingsViewModel(
         }
     }
 
+    private fun refreshMidtransEvidence() {
+        val state = _uiState.value
+        if (!state.hasManageAccess || state.isRefreshingMidtransEvidence || state.isVerifyingMidtrans || state.isSavingMidtrans) return
+        _uiState.update { it.copy(isRefreshingMidtransEvidence = true) }
+        viewModelScope.launch {
+            repository.getPaymentCredentials().onSuccess { creds ->
+                _uiState.update {
+                    it.copy(
+                        serverKeyMasked = creds.serverKeyMasked,
+                        connectionVerifiedAt = creds.connectionVerifiedAt,
+                        webhookVerifiedAt = creds.webhookVerifiedAt
+                    )
+                }
+            }.onFailure { error ->
+                _effects.emit(StoreSettingsUiEffect.ShowSnackbar(error.toUiText(R.string.midtrans_refresh_error), isError = true))
+            }
+            _uiState.update { it.copy(isRefreshingMidtransEvidence = false) }
+        }
+    }
+
     private fun persistMidtransCredentials(verifyLive: Boolean) {
         viewModelScope.launch {
             val state = _uiState.value
@@ -356,7 +403,7 @@ class StoreSettingsViewModel(
                 return@launch
             }
 
-            if (!state.isMerchantIdValid || !state.isClientKeyValid || !state.isServerKeyValid) {
+            if (!state.canSubmitMidtransForm) {
                 val msg = UiText.res(R.string.settings_msg_midtrans_incomplete)
                 _uiState.update {
                     it.copy(
@@ -382,18 +429,19 @@ class StoreSettingsViewModel(
             val env = if (state.isSandbox) MidtransEnvironment.SANDBOX else MidtransEnvironment.PRODUCTION
             val input = PaymentCredentialInput(
                 environment = env,
-                merchantId = state.merchantId,
-                clientKey = state.clientKey,
-                serverKey = state.serverKey,
+                merchantId = state.merchantId.trim(),
+                clientKey = state.clientKey.trim(),
+                serverKey = state.serverKey.trim(),
                 isEnabled = state.isMidtransEnabled,
                 fallbackStaticQrisEnabled = state.fallbackStaticQris,
-                verifyLive = verifyLive
+                verifyLive = verifyLive,
+                signatureSecretKey = state.signatureSecretKey.trim().ifEmpty { null }
             )
 
             repository.savePaymentCredentials(input)
                 .onSuccess { creds ->
                     val successText = if (verifyLive) {
-                        UiText.res(R.string.settings_msg_midtrans_verified, creds.validationStatus.ifBlank { "valid" })
+                        UiText.res(R.string.midtrans_connection_confirmed)
                     } else {
                         UiText.res(R.string.settings_msg_midtrans_saved)
                     }
@@ -403,8 +451,10 @@ class StoreSettingsViewModel(
                             isVerifyingMidtrans = false,
                             serverKeyMasked = creds.serverKeyMasked,
                             serverKey = "",
+                            signatureSecretKey = "",
                             validationStatus = creds.validationStatus,
-                            lastVerifiedAt = creds.lastVerifiedAt,
+                            connectionVerifiedAt = creds.connectionVerifiedAt,
+                            webhookVerifiedAt = creds.webhookVerifiedAt,
                             verificationStatus = if (verifyLive) "success" else it.verificationStatus,
                             verificationMessage = if (verifyLive) successText else it.verificationMessage,
                             successMessage = successText
@@ -476,7 +526,7 @@ class StoreSettingsViewModel(
     private fun saveSettings() {
         viewModelScope.launch {
             val state = _uiState.value
-            if (!state.hasManageAccess) {
+            if (!state.hasOpsAccess && !state.hasManageAccess) {
                 val denied = UiText.res(R.string.settings_msg_access_denied)
                 _uiState.update { it.copy(errorMessage = denied) }
                 _effects.emit(StoreSettingsUiEffect.ShowSnackbar(denied, isError = true))
@@ -490,9 +540,9 @@ class StoreSettingsViewModel(
                 qrOrderingPaused = state.qrOrderingPaused,
                 tableTimeLimitMinutes = state.tableTimeLimitMinutes,
                 tableTimerWarningMinutes = state.tableTimerWarningMinutes,
-                // Only a real change is sent, empty included: the server then explains why it rejects an empty list.
+                // Remote payment channels stay owner-only.
                 enabledPaymentMethods = state.enabledPaymentMethods.takeIf {
-                    state.savedPaymentMethods != null && it != state.savedPaymentMethods
+                    state.hasManageAccess && state.savedPaymentMethods != null && it != state.savedPaymentMethods
                 }
             )
 

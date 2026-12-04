@@ -84,39 +84,15 @@ fun StoreServiceModeTab(
 
         val audioTitle = stringResource(R.string.service_audio_mute_title)
         CassyCard {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = CassyDimens.TouchTargetMin),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = CassyDimens.SpaceMd)) {
-                    Text(
-                        text = audioTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.service_audio_mute_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.audioCueMuted,
-                    onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleAudioCueMuted(it)) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onPrimary,
-                        checkedTrackColor = colors.primary
-                    ),
-                    modifier = Modifier.semantics { contentDescription = audioTitle }
-                )
-            }
+            com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                title = audioTitle,
+                subtitle = stringResource(R.string.service_audio_mute_desc),
+                checked = state.audioCueMuted,
+                onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleAudioCueMuted(it)) }
+            )
         }
 
-        if (!state.hasManageAccess) {
+        if (!state.hasOpsAccess && !state.hasManageAccess) {
             CassyErrorBanner(
                 message = stringResource(R.string.service_readonly_owner_hint),
                 tone = CassyToastTone.INFO
@@ -156,47 +132,21 @@ fun StoreServiceModeTab(
             containerColor = if (state.qrOrderingPaused) statusWarnBg() else colors.surface,
             borderColor = if (state.qrOrderingPaused) statusWarnFg() else colors.outline
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pauseTitle,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (state.qrOrderingPaused) statusWarnFg() else colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(
-                            if (state.qrOrderingPaused) {
-                                R.string.service_pause_active_desc
-                            } else {
-                                R.string.service_pause_idle_desc
-                            }
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.qrOrderingPaused) statusWarnFg() else colors.onSurfaceVariant
-                    )
-                }
-
-                Switch(
-                    checked = state.qrOrderingPaused,
-                    onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleEmergencyQrPause(it)) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onPrimary,
-                        checkedTrackColor = statusWarnFg()
-                    ),
-                    modifier = Modifier
-                        .padding(start = CassyDimens.SpaceSm)
-                        .defaultMinSize(
-                            minWidth = CassyDimens.TouchTargetMin,
-                            minHeight = CassyDimens.TouchTargetMin
-                        )
-                        .semantics { contentDescription = pauseTitle }
-                )
-            }
+            com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                title = pauseTitle,
+                subtitle = stringResource(
+                    if (state.qrOrderingPaused) {
+                        R.string.service_pause_active_desc
+                    } else {
+                        R.string.service_pause_idle_desc
+                    }
+                ),
+                checked = state.qrOrderingPaused,
+                checkedTrackColor = statusWarnFg(),
+                titleColor = if (state.qrOrderingPaused) statusWarnFg() else colors.onSurface,
+                subtitleColor = if (state.qrOrderingPaused) statusWarnFg() else colors.onSurfaceVariant,
+                onCheckedChange = { onEvent(StoreSettingsUiEvent.ToggleEmergencyQrPause(it)) }
+            )
         }
 
         CassyCard {
@@ -292,17 +242,19 @@ fun StoreServiceModeTab(
             }
         }
 
-        RemotePaymentMethodsCard(
-            enabledMethods = state.enabledPaymentMethods,
-            isMidtransVerified = isMidtransVerified,
-            onToggle = { method, enabled ->
-                onEvent(StoreSettingsUiEvent.ToggleRemotePaymentMethod(method, enabled))
-            }
-        )
+        if (state.hasManageAccess) {
+            RemotePaymentMethodsCard(
+                enabledMethods = state.enabledPaymentMethods,
+                isMidtransVerified = isMidtransVerified,
+                onToggle = { method, enabled ->
+                    onEvent(StoreSettingsUiEvent.ToggleRemotePaymentMethod(method, enabled))
+                }
+            )
+        }
         }
         }
 
-        if (state.hasManageAccess) {
+        if (state.hasOpsAccess || state.hasManageAccess) {
         Surface(
             color = colors.surface,
             tonalElevation = 2.dp,
@@ -354,22 +306,12 @@ private fun RemotePaymentMethodsCard(
             }
             channels.forEach { (key, labelRes) ->
                 val checked = enabledMethods.contains(key)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Switch(
-                        checked = checked,
-                        enabled = isMidtransVerified || checked,
-                        onCheckedChange = { onToggle(key, it) }
-                    )
-                }
+                com.azuredevid.cassy.ui.designsystem.CassySwitchRow(
+                    title = stringResource(labelRes),
+                    checked = checked,
+                    enabled = isMidtransVerified || checked,
+                    onCheckedChange = { onToggle(key, it) }
+                )
             }
         }
     }

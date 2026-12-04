@@ -5,6 +5,7 @@ import { Check, CircleCheck, Clock, Copy } from "lucide-react";
 import { useLocale } from "@/components/Providers";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { DataStateBox } from "@/components/Shell";
+import { StateIllustration } from "@/components/StateIllustration";
 import { BankPicker, MidtransTrustFooter, PaymentChannelLogo } from "@/features/order/PaymentMethodPicker";
 import type { BankCode } from "@/features/order/types";
 import { ApiError, apiFetch, isMaintenance } from "@/lib/api";
@@ -30,7 +31,7 @@ interface ShareCharge {
 
 const POLL_MS = 5_000;
 
-/** One person's share of a split bill, opened from a link the orderer sent (W13). QRIS only. */
+/** One person's share of a split bill, opened from a link the orderer sent (W13 / P-06). */
 export function SharePayView({ token }: { token: string }) {
   const { t, locale, setHidePoweredBy } = useLocale();
   const path = `/api/v1/public/split-shares/${encodeURIComponent(token)}`;
@@ -45,7 +46,6 @@ export function SharePayView({ token }: { token: string }) {
   const [selectedMethod, setSelectedMethod] = useState<"qris" | "va" | "cashier">("qris");
   const [bank, setBank] = useState<BankCode>("bca");
   const [cashierRequested, setCashierRequested] = useState(false);
-  // One key per QR: a double tap replays the same charge, a new QR after expiry gets a new key.
   const payKey = useRef(crypto.randomUUID());
 
   const load = useCallback(async () => {
@@ -67,13 +67,16 @@ export function SharePayView({ token }: { token: string }) {
   }, [share?.hide_powered_by_badge, setHidePoweredBy]);
 
   const paid = share?.status === "paid";
+  const cancelled = share?.status === "cancelled" || share?.status === "expired";
+  const waitingCashier = cashierRequested || Boolean(share?.cashier_requested_at);
+
   useEffect(() => {
-    if (!charge || paid) return;
+    if ((!charge && !waitingCashier) || paid || cancelled) return;
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, POLL_MS);
     return () => clearInterval(id);
-  }, [charge, paid, load]);
+  }, [charge, waitingCashier, paid, cancelled, load]);
 
   useEffect(() => {
     setExpired(false);
@@ -157,7 +160,7 @@ export function SharePayView({ token }: { token: string }) {
       <section className="mx-auto max-w-md px-5 py-10 md:max-w-lg">
         <div className="flex flex-col items-center rounded-3xl border border-subtle bg-surface p-6 text-center shadow-sm md:p-8">
           <span className="inline-block text-[var(--state-ok-fg)] motion-safe:animate-pop">
-            <CircleCheck size={56} />
+            <CircleCheck size={56} aria-hidden="true" />
           </span>
           <h1 className="mt-3 text-2xl font-bold text-ink">{t.sharePaidTitle}</h1>
           <p className="mt-2 text-base text-subink">{t.sharePaidBody}</p>
@@ -166,14 +169,30 @@ export function SharePayView({ token }: { token: string }) {
     );
   }
 
+  if (cancelled) {
+    return (
+      <section className="mx-auto max-w-md px-5 py-10 md:max-w-lg">
+        <div className="flex flex-col items-center rounded-3xl border border-subtle bg-surface p-6 text-center shadow-sm md:p-8">
+          <StateIllustration kind="sessionExpired" width={144} height={108} className="mb-3" />
+          <h1 className="text-2xl font-bold text-ink">{t.shareCancelledTitle}</h1>
+          <p className="mt-2 text-base text-subink">{t.shareCancelledBody}</p>
+        </div>
+      </section>
+    );
+  }
+
+  const deadline = charge?.expires_at
+    ? new Date(charge.expires_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+    : null;
+
   return (
     <section className="mx-auto max-w-md px-5 py-8 md:max-w-lg">
       <div className="flex flex-col items-center rounded-3xl border border-subtle bg-surface p-6 text-center shadow-sm md:p-8">
         <p className="text-xs font-semibold uppercase tracking-wider text-subink">{share.store_name}</p>
         <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">{t.sharePageTitle}</h1>
-        <p className="mt-4 text-3xl font-extrabold tabular-nums tracking-tight text-ink">{formatIdr(share.amount)}</p>
+        <p className="mt-4 whitespace-nowrap text-3xl font-extrabold tabular-nums tracking-tight text-ink">{formatIdr(share.amount)}</p>
 
-        {cashierRequested || share.cashier_requested_at ? (
+        {waitingCashier ? (
           <div role="status" className="mt-6 w-full rounded-2xl border border-subtle bg-canvas p-4 text-center">
             <p className="text-base font-bold text-ink">{t.shareCashierRequested}</p>
             <p className="mt-1 text-sm text-subink">{t.shareCashierRequestedBody}</p>
@@ -187,7 +206,7 @@ export function SharePayView({ token }: { token: string }) {
                     key={m}
                     type="button"
                     onClick={() => setSelectedMethod(m)}
-                    className={`min-h-[44px] cursor-pointer rounded-xl border px-2 text-xs font-bold transition ${
+                    className={`min-h-[48px] cursor-pointer rounded-xl border px-2 text-xs font-bold transition ${
                       selectedMethod === m
                         ? "border-brand bg-brand text-brand-fg"
                         : "border-subtle bg-canvas text-ink hover:border-brand"
@@ -201,7 +220,7 @@ export function SharePayView({ token }: { token: string }) {
             {selectedMethod === "va" && share.multi_payment_enabled !== false ? (
               <BankPicker selected={bank} disabled={paying} label={t.selectBank} onSelect={setBank} />
             ) : null}
-            <button type="button" disabled={paying} onClick={() => void pay(false)} className="btn-primary inline-flex min-h-[56px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-base font-bold motion-safe:transition-transform motion-safe:active:scale-[0.98]">
+            <button type="button" disabled={paying} onClick={() => void pay(false)} className="btn-primary inline-flex min-h-[56px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-base font-bold">
               {selectedMethod === "qris" ? <PaymentChannelLogo method="qris" className="h-4 w-auto" /> : null}
               <span>
                 {paying
@@ -215,9 +234,10 @@ export function SharePayView({ token }: { token: string }) {
             </button>
           </div>
         ) : expired ? (
-          <div role="alert" className="mt-6 flex flex-col items-center">
-            <p className="font-semibold">{t.expired}</p>
-            <button type="button" disabled={paying} onClick={() => void pay(true)} className="btn-primary mt-3 min-h-[56px] cursor-pointer rounded-xl px-6 font-bold motion-safe:transition-transform motion-safe:active:scale-[0.98]">
+          <div role="alert" className="mt-6 flex w-full flex-col items-center rounded-2xl border border-subtle bg-canvas p-5">
+            <StateIllustration kind="sessionExpired" width={136} height={102} className="mb-3" />
+            <p className="font-semibold text-ink">{t.expired}</p>
+            <button type="button" disabled={paying} onClick={() => void pay(true)} className="btn-primary mt-4 min-h-[56px] w-full cursor-pointer rounded-xl px-6 font-bold">
               {t.newQr}
             </button>
           </div>
@@ -228,7 +248,7 @@ export function SharePayView({ token }: { token: string }) {
               <button
                 type="button"
                 onClick={() => void handleCopyVa(charge.va_number!)}
-                className="btn-secondary inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                className="btn-secondary inline-flex min-h-[48px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
               >
                 {copiedVa ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                 <span>{copiedVa ? t.copiedToast : t.copyVa}</span>
@@ -250,29 +270,40 @@ export function SharePayView({ token }: { token: string }) {
             <p className="mt-2 text-xs text-subink">{t.vaHint}</p>
           </div>
         ) : (
-          <>
-            <p className="mt-2 text-sm text-subink">{t.scanHint}</p>
-            <div className="mt-4 rounded-xl border border-subtle bg-white p-4">
-              {charge.qr_string ? <QrCodeSvg value={charge.qr_string} size={240} /> : null}
-            </div>
-            {charge.expires_at ? (
-              <p className="mt-4 inline-flex items-center gap-1.5 text-sm tabular-nums">
-                <Clock size={14} aria-hidden="true" className="text-subink" />
+          <div className="mt-4 flex w-full flex-col items-center">
+            {deadline ? (
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-semibold tabular-nums text-ink">
+                <Clock size={13} aria-hidden="true" />
                 <span>
-                  {t.payBefore}{" "}
-                  <strong>{new Date(charge.expires_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</strong>
-                  {" ("}
-                  {(() => {
+                  {t.payBefore} <strong>{deadline}</strong>
+                  {charge.expires_at ? (() => {
                     const sec = Math.max(0, Math.floor((new Date(charge.expires_at).getTime() - nowMs) / 1000));
-                    return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
-                  })()}
-                  {")"}
+                    return ` (${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")})`;
+                  })() : ""}
                 </span>
               </p>
             ) : null}
-            <p aria-live="polite" className="mt-2 text-sm text-subink">{t.waiting}</p>
-          </>
+            <p className="mt-2 text-sm text-subink">{t.scanHint}</p>
+            {charge.qr_string ? (
+              <div className="mt-4 w-full rounded-2xl border border-subtle bg-white p-4">
+                <QrCodeSvg
+                  value={charge.qr_string}
+                  size={220}
+                  downloadMeta={{
+                    storeName: share.store_name,
+                    orderLabel: t.sharePageTitle,
+                    amountLabel: formatIdr(share.amount),
+                    deadlineLabel: deadline ? `${t.payBefore} ${deadline}` : undefined,
+                    filename: `cassy-share-qris-${token.slice(0, 8)}`,
+                    pngLabel: t.downloadQrPng
+                  }}
+                />
+              </div>
+            ) : null}
+            <p aria-live="polite" className="mt-3 text-sm text-subink">{t.waiting}</p>
+          </div>
         )}
+
         {error ? <p role="alert" className="mt-4 text-sm font-semibold text-[var(--state-err-fg)]">{error}</p> : null}
         <MidtransTrustFooter />
       </div>
