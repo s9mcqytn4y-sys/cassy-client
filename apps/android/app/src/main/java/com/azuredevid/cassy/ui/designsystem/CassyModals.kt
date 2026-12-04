@@ -144,7 +144,6 @@ fun CassyModalDialog(
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
                 }
 
                 Column(
