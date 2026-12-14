@@ -122,13 +122,13 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.8.3")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.biometric:biometric:1.2.0-alpha05")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Ktor 3 Client & Network Socket HAL (Port 9100)
-    val ktorVersion = "3.0.1"
+    val ktorVersion = "3.6.2"
     implementation("io.ktor:ktor-client-core:$ktorVersion")
     implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
     implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
@@ -142,15 +142,15 @@ dependencies {
     implementation("io.insert-koin:koin-androidx-compose:4.0.0")
 
     // Security & Persistence: Google Tink AEAD (Android Keystore) + Jetpack DataStore
-    implementation("androidx.datastore:datastore:1.1.1")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.datastore:datastore:1.3.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("com.google.crypto.tink:tink-android:1.24.0")
 
     // Image Loading for WebP Menu Catalog from Cloudflare R2 CDN
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     // CameraX & Barcode Scanner for Store Pairing QR
-    val cameraxVersion = "1.4.0"
+    val cameraxVersion = "1.7.0"
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
@@ -161,7 +161,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
 
     // Room Local Cache & Offline Cash Queue
-    val roomVersion = "2.6.1"
+    val roomVersion = "2.8.5"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
