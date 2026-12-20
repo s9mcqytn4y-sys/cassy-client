@@ -97,7 +97,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AAB
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cassy-pos-${{ steps.version.outputs.name }}-${{ github.run_number }}-aab
           path: apps/android/app/build/outputs/bundle/prodRelease/*.aab
@@ -105,7 +105,7 @@ jobs:
           retention-days: 30
 
       - name: Upload R8 mapping
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cassy-pos-${{ steps.version.outputs.name }}-${{ github.run_number }}-mapping
           path: apps/android/app/build/outputs/mapping/prodRelease/mapping.txt
