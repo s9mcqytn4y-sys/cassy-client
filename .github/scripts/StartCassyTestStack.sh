@@ -52,7 +52,7 @@ if [ -n "${CASSY_TEST_WORKSPACE:-}" ]; then
   ref="$(git -C "$WORK/CassyBackend" rev-parse HEAD)"
   local_checkout=true
 else
-  clone_repo cassy-docker Docker docker
+  clone_repo cassy-podman Docker docker
   clone_repo cassy-backend CassyBackend backend
 fi
 

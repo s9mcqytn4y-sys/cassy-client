@@ -1,7 +1,7 @@
 name: Android Live E2E (Docker test stack)
 
 # Emulator instrumentation against the real backend (GHCR cassy-api), Toxiproxy and the
-# virtual ESC/POS printer from cassy-docker Core/DockerComposeTest.yml. Sprint S0 of
+# virtual ESC/POS printer from cassy-podman Core/DockerComposeTest.yml. Sprint S0 of
 # Docs/PRD/PrdOpsAndPwaClose.md; later sprints add lifecycle tests under androidTest/.../live.
 
 on:
