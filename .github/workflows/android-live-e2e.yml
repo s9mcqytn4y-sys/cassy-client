@@ -57,7 +57,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Start Docker test stack
+      - name: Start Podman test stack
         run: bash .github/scripts/StartCassyTestStack.sh
 
       - uses: actions/upload-artifact@v7
@@ -105,7 +105,7 @@ jobs:
         run: |
           mkdir -p artifacts
           curl -fsS http://127.0.0.1:9101/jobs > artifacts/PrinterJobs.json || true
-          docker compose -p cassy-test logs --no-color > artifacts/StackLogs.txt 2>&1 || true
+          bash .github/scripts/StartCassyTestStack.sh logs > artifacts/StackLogs.txt 2>&1 || true
 
       - uses: actions/upload-artifact@v7
         if: always()
