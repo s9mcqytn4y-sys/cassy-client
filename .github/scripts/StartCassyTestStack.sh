@@ -98,4 +98,6 @@ wait_for podman exec cassy-test_api_1 curl -fsS http://127.0.0.1:8080/health/rea
 compose up -d --no-deps toxiproxy nginx print-agent
 wait_for curl -fsS http://127.0.0.1:18080/api/v1/health
 wait_for curl -fsS http://127.0.0.1:18090/nginx-health
+wait_for curl -fsS http://127.0.0.1:18090/api/v1/public/stores/e2e-kasir/catalog
+wait_for curl -fsS http://127.0.0.1:18090/api/v1/public/stores/e2e-kasir/cms
 compose ps
