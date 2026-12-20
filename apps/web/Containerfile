@@ -36,7 +36,8 @@ ENV HOSTNAME="0.0.0.0"
 ENV NEXT_TELEMETRY_DISABLED=1
 # Daily revalidation of the marketing pages reads prices from here; on failure Next keeps the last good page.
 ARG PLANS_API_URL
-ENV PLANS_API_URL=$PLANS_API_URL
+ARG PLANS_RUNTIME_API_URL=\
+ENV PLANS_API_URL=\
 
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs

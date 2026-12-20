@@ -52,6 +52,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --build-arg NEXT_PUBLIC_APP_URL=https://pos.abbdullaziz.online \
+            --build-arg PLANS_RUNTIME_API_URL=https://api.abbdullaziz.online \
             --build-arg PLANS_API_URL=http://127.0.0.1:18080 .
           podman push --authfile "$auth_file" --digestfile "$RUNNER_TEMP/web-digest" "$image"
           digest="$(cat "$RUNNER_TEMP/web-digest")"
