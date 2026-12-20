@@ -1,7 +1,7 @@
 name: Android Live E2E (Docker test stack)
 
 # Emulator instrumentation against the real backend (GHCR cassy-api), Toxiproxy and the
-# virtual ESC/POS printer from cassy-docker Core/DockerComposeTest.yml. Sprint S0 of
+# virtual ESC/POS printer from cassy-podman Core/DockerComposeTest.yml. Sprint S0 of
 # Docs/PRD/PrdOpsAndPwaClose.md; later sprints add lifecycle tests under androidTest/.../live.
 
 on:
@@ -57,7 +57,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Start Docker test stack
+      - name: Start Podman test stack
         run: bash .github/scripts/StartCassyTestStack.sh
 
       - uses: actions/upload-artifact@v7
@@ -105,7 +105,7 @@ jobs:
         run: |
           mkdir -p artifacts
           curl -fsS http://127.0.0.1:9101/jobs > artifacts/PrinterJobs.json || true
-          docker compose -p cassy-test logs --no-color > artifacts/StackLogs.txt 2>&1 || true
+          bash .github/scripts/StartCassyTestStack.sh logs > artifacts/StackLogs.txt 2>&1 || true
 
       - uses: actions/upload-artifact@v7
         if: always()
